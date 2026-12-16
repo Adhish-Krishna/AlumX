@@ -1,0 +1,55 @@
+package psgtech.cse.linkedindataextractor.core.settings;
+
+import java.util.Collections;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Service;
+import psgtech.cse.linkedindataextractor.core.domain.Setting;
+import psgtech.cse.linkedindataextractor.core.repository.SettingRepository;
+
+/**
+ * In-memory cache of dynamic operational settings, reloaded on startup and on PUT /settings/edit.
+ */
+@Service
+public class SettingsCacheService {
+
+    private final SettingRepository settingRepository;
+    private final ConcurrentHashMap<String, String> cache = new ConcurrentHashMap<>();
+
+    public SettingsCacheService(SettingRepository settingRepository) {
+        this.settingRepository = settingRepository;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void onApplicationReady() {
+        reload();
+    }
+
+    public void reload() {
+        Map<String, String> fresh = new ConcurrentHashMap<>();
+        for (SettingKey key : SettingKey.values()) {
+            fresh.put(key.getKeyName(), key.getDefaultValue());
+        }
+        for (Setting setting : settingRepository.findAll()) {
+            fresh.put(setting.getName(), setting.getValue());
+        }
+        cache.clear();
+        cache.putAll(fresh);
+    }
+
+    public int getInterRequestIntervalSeconds() {
+        String raw = cache.getOrDefault(
+                SettingKey.INTER_REQUEST_INTERVAL_SECONDS.getKeyName(),
+                SettingKey.INTER_REQUEST_INTERVAL_SECONDS.getDefaultValue());
+        return SettingKey.INTER_REQUEST_INTERVAL_SECONDS.parseAndValidate(raw);
+    }
+
+    public Map<String, String> snapshot() {
+        if (cache.isEmpty()) {
+            reload();
+        }
+        return Collections.unmodifiableMap(cache);
+    }
+}

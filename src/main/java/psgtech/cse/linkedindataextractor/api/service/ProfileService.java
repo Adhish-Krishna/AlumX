@@ -1,0 +1,266 @@
+package psgtech.cse.linkedindataextractor.api.service;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.apache.commons.csv.CSVFormat;
+import org.apache.commons.csv.CSVPrinter;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.BulkRetryRequest;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.DetailedProfileResponse;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.PositionItem;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.PublicAlumniProfileResponse;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.RetryResponse;
+import psgtech.cse.linkedindataextractor.api.validation.CsvSanitizer;
+import psgtech.cse.linkedindataextractor.api.validation.LinkedInUrlValidator;
+import psgtech.cse.linkedindataextractor.core.domain.Alumni;
+import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
+import psgtech.cse.linkedindataextractor.core.domain.Note;
+import psgtech.cse.linkedindataextractor.core.domain.Position;
+import psgtech.cse.linkedindataextractor.core.exception.BadRequestException;
+import psgtech.cse.linkedindataextractor.core.exception.ConflictException;
+import psgtech.cse.linkedindataextractor.core.exception.ResourceNotFoundException;
+import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
+import psgtech.cse.linkedindataextractor.core.repository.NoteRepository;
+import psgtech.cse.linkedindataextractor.core.repository.PositionRepository;
+
+@Service
+public class ProfileService {
+
+    private final AlumniRepository alumniRepository;
+    private final PositionRepository positionRepository;
+    private final NoteRepository noteRepository;
+    private final int maxPageLimit;
+    private final int defaultPageLimit;
+    private final int maxBulkRetrySize;
+
+    public ProfileService(
+            AlumniRepository alumniRepository,
+            PositionRepository positionRepository,
+            NoteRepository noteRepository,
+            @Value("${app.profile.max-page-limit:100}") int maxPageLimit,
+            @Value("${app.profile.default-page-limit:25}") int defaultPageLimit,
+            @Value("${app.profile.max-bulk-retry-size:500}") int maxBulkRetrySize) {
+        this.alumniRepository = alumniRepository;
+        this.positionRepository = positionRepository;
+        this.noteRepository = noteRepository;
+        this.maxPageLimit = maxPageLimit;
+        this.defaultPageLimit = defaultPageLimit;
+        this.maxBulkRetrySize = maxBulkRetrySize;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PublicAlumniProfileResponse> listPublicProfiles(Integer limit, Integer page) {
+        int resolvedLimit = limit == null ? defaultPageLimit : limit;
+        int resolvedPage = page == null ? 0 : page;
+        if (resolvedLimit < 1 || resolvedLimit > maxPageLimit) {
+            throw new BadRequestException(
+                    "INVALID_PAGINATION",
+                    "limit must be between 1 and " + maxPageLimit);
+        }
+        if (resolvedPage < 0) {
+            throw new BadRequestException("INVALID_PAGINATION", "page must be >= 0");
+        }
+
+        Page<Alumni> alumniPage = alumniRepository.findAllByOrderByCreatedAtDesc(
+                PageRequest.of(resolvedPage, resolvedLimit));
+        List<Alumni> alumniList = alumniPage.getContent();
+        if (alumniList.isEmpty()) {
+            return List.of();
+        }
+
+        List<String> slugs = alumniList.stream().map(Alumni::getUrl).toList();
+        Map<String, List<Position>> positionsBySlug = positionRepository
+                .findByAlumniUrlInOrderByCreatedAtDesc(slugs)
+                .stream()
+                .collect(Collectors.groupingBy(p -> p.getAlumni().getUrl()));
+
+        Map<String, List<String>> notesBySlug = new HashMap<>();
+        for (Note note : noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(slugs)) {
+            notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
+        }
+
+        return alumniList.stream().map(a -> {
+            Position latestPos = resolveLatestPosition(positionsBySlug.getOrDefault(a.getUrl(), List.of()));
+            String latestCompany = latestPos != null ? latestPos.getCompany().getName() : null;
+            String latestTitle = latestPos != null ? latestPos.getPosition() : null;
+            return new PublicAlumniProfileResponse(
+                    a.getName(),
+                    allowHttpsOnly(a.getProfilePic()),
+                    latestCompany,
+                    latestTitle,
+                    a.getEducation(),
+                    a.getPsgCse(),
+                    a.getYear(),
+                    a.getFullLinkedInUrl(),
+                    notesBySlug.getOrDefault(a.getUrl(), List.of()));
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public DetailedProfileResponse getProfile(String rawId) {
+        String slug = LinkedInUrlValidator.validateAndNormalizeSlug(rawId);
+        Alumni alumni = alumniRepository.findById(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("PROFILE_NOT_FOUND", "Profile not found"));
+
+        List<PositionItem> positions = positionRepository.findByAlumniUrlOrderByCreatedAtDesc(slug)
+                .stream()
+                .map(p -> new PositionItem(
+                        p.getCompany().getName(),
+                        allowHttpsOnly(p.getCompany().getLogo()),
+                        p.getPosition(),
+                        p.isLatest()))
+                .toList();
+
+        List<String> notes = noteRepository.findByAlumniUrlOrderByCreatedAtAsc(slug)
+                .stream()
+                .map(Note::getNote)
+                .toList();
+
+        return new DetailedProfileResponse(
+                alumni.getUrl(),
+                alumni.getFullLinkedInUrl(),
+                alumni.getName(),
+                allowHttpsOnly(alumni.getProfilePic()),
+                alumni.getEducation(),
+                alumni.getYear(),
+                alumni.getPsgCse(),
+                alumni.getStatus(),
+                alumni.getScheduled(),
+                alumni.getError(),
+                positions,
+                notes,
+                alumni.getCreatedAt(),
+                alumni.getUpdatedAt());
+    }
+
+    @Transactional
+    public RetryResponse retrySingle(String rawId) {
+        String slug = LinkedInUrlValidator.validateAndNormalizeSlug(rawId);
+        Alumni alumni = alumniRepository.findById(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("PROFILE_NOT_FOUND", "Profile not found"));
+
+        if (alumni.getStatus() != AlumniStatus.FAILED) {
+            throw new ConflictException(
+                    "PROFILE_NOT_FAILED",
+                    "Only FAILED profiles can be retried; current status is " + alumni.getStatus());
+        }
+        alumni.setStatus(AlumniStatus.PENDING);
+        alumni.setError(null);
+        alumniRepository.save(alumni);
+        return new RetryResponse(1);
+    }
+
+    @Transactional
+    public RetryResponse retryBulk(BulkRetryRequest request) {
+        if (request.retryAllFailed()) {
+            int count = alumniRepository.bulkRetryAllFailed();
+            return new RetryResponse(count);
+        }
+        if (request.urls() == null || request.urls().isEmpty()) {
+            throw new BadRequestException(
+                    "EMPTY_RETRY_REQUEST",
+                    "Provide urls list or set retryAllFailed=true");
+        }
+        if (request.urls().size() > maxBulkRetrySize) {
+            throw new BadRequestException(
+                    "RETRY_LIMIT_EXCEEDED",
+                    "At most " + maxBulkRetrySize + " profiles can be retried at once");
+        }
+        List<String> slugs = request.urls().stream()
+                .map(ProfileService::normalizeSlugOrUrl)
+                .distinct()
+                .toList();
+        int count = alumniRepository.bulkRetryFailedByUrls(slugs);
+        return new RetryResponse(count);
+    }
+
+    @Transactional(readOnly = true)
+    public void exportCsv(OutputStream outputStream) throws IOException {
+        CSVFormat format = CSVFormat.DEFAULT.builder()
+                .setHeader(
+                        "Slug", "LinkedIn URL", "Name", "Latest Company", "Latest Position",
+                        "Education", "PSG CSE", "PSG Year", "Status", "Notes", "Error")
+                .build();
+
+        try (OutputStreamWriter writer = new OutputStreamWriter(outputStream, StandardCharsets.UTF_8);
+             CSVPrinter printer = new CSVPrinter(writer, format)) {
+
+            int page = 0;
+            Page<Alumni> slice;
+            do {
+                slice = alumniRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, 100));
+                List<Alumni> rows = slice.getContent();
+                if (rows.isEmpty()) {
+                    break;
+                }
+                List<String> slugs = rows.stream().map(Alumni::getUrl).toList();
+                Map<String, List<Position>> positionsBySlug = positionRepository
+                        .findByAlumniUrlInOrderByCreatedAtDesc(slugs)
+                        .stream()
+                        .collect(Collectors.groupingBy(p -> p.getAlumni().getUrl()));
+                Map<String, List<String>> notesBySlug = new HashMap<>();
+                for (Note note : noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(slugs)) {
+                    notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
+                }
+
+                for (Alumni a : rows) {
+                    Position latestPos = resolveLatestPosition(positionsBySlug.getOrDefault(a.getUrl(), List.of()));
+                    String latestCompany = latestPos != null ? latestPos.getCompany().getName() : "";
+                    String latestTitle = latestPos != null ? latestPos.getPosition() : "";
+                    String joinedNotes = String.join(" | ", notesBySlug.getOrDefault(a.getUrl(), List.of()));
+
+                    printer.printRecord(
+                            CsvSanitizer.sanitizeCell(a.getUrl()),
+                            CsvSanitizer.sanitizeCell(a.getFullLinkedInUrl()),
+                            CsvSanitizer.sanitizeCell(a.getName()),
+                            CsvSanitizer.sanitizeCell(latestCompany),
+                            CsvSanitizer.sanitizeCell(latestTitle),
+                            CsvSanitizer.sanitizeCell(a.getEducation()),
+                            a.getPsgCse() != null ? a.getPsgCse().toString() : "",
+                            a.getYear() != null ? a.getYear().toString() : "",
+                            a.getStatus().name(),
+                            CsvSanitizer.sanitizeCell(joinedNotes),
+                            CsvSanitizer.sanitizeCell(a.getError()));
+                }
+                printer.flush();
+                page++;
+            } while (slice.hasNext());
+        }
+    }
+
+    private static Position resolveLatestPosition(List<Position> positions) {
+        if (positions.isEmpty()) {
+            return null;
+        }
+        return positions.stream()
+                .filter(Position::isLatest)
+                .findFirst()
+                .orElse(positions.get(0));
+    }
+
+    private static String normalizeSlugOrUrl(String input) {
+        String trimmed = input.trim();
+        if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            return LinkedInUrlValidator.extractCanonicalSlug(trimmed);
+        }
+        return LinkedInUrlValidator.validateAndNormalizeSlug(trimmed);
+    }
+
+    private static String allowHttpsOnly(String url) {
+        if (url != null && url.startsWith("https://")) {
+            return url;
+        }
+        return null;
+    }
+}

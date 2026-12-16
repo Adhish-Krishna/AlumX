@@ -1,0 +1,66 @@
+package psgtech.cse.linkedindataextractor.core.settings;
+
+import java.util.Arrays;
+import java.util.Optional;
+
+/**
+ * Allowlisted dynamic settings keys and their valid integer bounds.
+ */
+public enum SettingKey {
+
+    INTER_REQUEST_INTERVAL_SECONDS("inter_request_interval_seconds", 1, 86400, "30");
+
+    private final String keyName;
+    private final int minValue;
+    private final int maxValue;
+    private final String defaultValue;
+
+    SettingKey(String keyName, int minValue, int maxValue, String defaultValue) {
+        this.keyName = keyName;
+        this.minValue = minValue;
+        this.maxValue = maxValue;
+        this.defaultValue = defaultValue;
+    }
+
+    public String getKeyName() {
+        return keyName;
+    }
+
+    public int getMinValue() {
+        return minValue;
+    }
+
+    public int getMaxValue() {
+        return maxValue;
+    }
+
+    public String getDefaultValue() {
+        return defaultValue;
+    }
+
+    public static Optional<SettingKey> fromKeyName(String keyName) {
+        if (keyName == null) {
+            return Optional.empty();
+        }
+        return Arrays.stream(values())
+                .filter(k -> k.keyName.equals(keyName))
+                .findFirst();
+    }
+
+    public int parseAndValidate(String rawValue) {
+        if (rawValue == null || rawValue.isBlank()) {
+            throw new IllegalArgumentException("Value for setting '" + keyName + "' must not be blank");
+        }
+        int parsed;
+        try {
+            parsed = Integer.parseInt(rawValue.trim());
+        } catch (NumberFormatException ex) {
+            throw new IllegalArgumentException("Setting '" + keyName + "' must be an integer");
+        }
+        if (parsed < minValue || parsed > maxValue) {
+            throw new IllegalArgumentException(
+                    "Setting '" + keyName + "' must be between " + minValue + " and " + maxValue);
+        }
+        return parsed;
+    }
+}
