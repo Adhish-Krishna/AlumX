@@ -80,7 +80,10 @@ public class VoyagerHttpClient {
                 .header("x-li-lang", "en_US")
                 .header("x-li-track", session.liTrackHeader())
                 .header("x-restli-protocol-version", "2.0.0")
-                .header("Referer", "https://www.linkedin.com/");
+                .header("Referer", "https://www.linkedin.com/feed/")
+                .header("sec-fetch-dest", "empty")
+                .header("sec-fetch-mode", "cors")
+                .header("sec-fetch-site", "same-origin");
 
         for (Map.Entry<String, String> hint : session.clientHints().entrySet()) {
             req.header(hint.getKey(), hint.getValue());
