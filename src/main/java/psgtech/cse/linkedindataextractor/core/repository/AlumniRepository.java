@@ -19,6 +19,15 @@ public interface AlumniRepository extends JpaRepository<Alumni, String> {
 
     List<Alumni> findByStatus(AlumniStatus status);
 
+    boolean existsByStatusIn(Collection<AlumniStatus> statuses);
+
+    @Query(value = "SELECT pg_try_advisory_xact_lock(:lockId)", nativeQuery = true)
+    Boolean tryAcquireSchedulerLock(@Param("lockId") long lockId);
+
+    @Query(value = "SELECT * FROM alumni WHERE status = 'SCHEDULED' "
+            + "ORDER BY scheduled ASC NULLS LAST, created_at ASC, url ASC FOR UPDATE", nativeQuery = true)
+    List<Alumni> findScheduledForUpdate();
+
     @Modifying
     @Query("UPDATE Alumni a SET a.status = psgtech.cse.linkedindataextractor.core.domain.AlumniStatus.PENDING, "
             + "a.error = NULL, a.updatedAt = CURRENT_TIMESTAMP "
