@@ -1,7 +1,9 @@
 package psgtech.cse.linkedindataextractor.core.repository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -27,6 +29,9 @@ public interface AlumniRepository extends JpaRepository<Alumni, String> {
     @Query(value = "SELECT * FROM alumni WHERE status = 'SCHEDULED' "
             + "ORDER BY scheduled ASC NULLS LAST, created_at ASC, url ASC FOR UPDATE", nativeQuery = true)
     List<Alumni> findScheduledForUpdate();
+
+    @Query("SELECT MAX(a.scheduled) FROM Alumni a WHERE a.status = :status")
+    Optional<Instant> findMaxScheduledByStatus(@Param("status") AlumniStatus status);
 
     @Modifying
     @Query("UPDATE Alumni a SET a.status = psgtech.cse.linkedindataextractor.core.domain.AlumniStatus.PENDING, "

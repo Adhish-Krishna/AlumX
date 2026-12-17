@@ -1,0 +1,211 @@
+package psgtech.cse.linkedindataextractor.processor.service;
+
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.data.redis.connection.stream.MapRecord;
+import org.springframework.data.redis.connection.stream.StreamRecords;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import psgtech.cse.linkedindataextractor.core.domain.Alumni;
+import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
+import psgtech.cse.linkedindataextractor.core.domain.FallbackChain;
+import psgtech.cse.linkedindataextractor.core.domain.LinkedInAccount;
+import psgtech.cse.linkedindataextractor.core.domain.OutboxEvent;
+import psgtech.cse.linkedindataextractor.core.domain.OutboxStatus;
+import psgtech.cse.linkedindataextractor.core.domain.Routing;
+import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
+import psgtech.cse.linkedindataextractor.core.repository.FallbackChainRepository;
+import psgtech.cse.linkedindataextractor.core.repository.OutboxEventRepository;
+import psgtech.cse.linkedindataextractor.core.repository.RoutingRepository;
+import psgtech.cse.linkedindataextractor.core.security.AesGcmCryptoService;
+import psgtech.cse.linkedindataextractor.core.settings.SettingsCacheService;
+import psgtech.cse.linkedindataextractor.processor.exception.LinkedInApiException;
+import psgtech.cse.linkedindataextractor.processor.exception.LinkedInBlockedException;
+import psgtech.cse.linkedindataextractor.processor.exception.LinkedInRateLimitedException;
+import psgtech.cse.linkedindataextractor.processor.exception.ProfileNotFoundException;
+import psgtech.cse.linkedindataextractor.processor.exception.SessionRejectedException;
+import psgtech.cse.linkedindataextractor.processor.model.ExtractedProfile;
+import psgtech.cse.linkedindataextractor.processor.model.LinkedInSession;
+import psgtech.cse.linkedindataextractor.processor.ratelimit.IstRateLimitService;
+import psgtech.cse.linkedindataextractor.processor.voyager.VoyagerProfileFetcher;
+import psgtech.cse.linkedindataextractor.worker.dto.ScrapeResult;
+import psgtech.cse.linkedindataextractor.worker.service.ScrapeResultConsumer;
+
+/**
+ * Executes a single LinkedIn scrape job sequentially across the active Fallback_chain,
+ * enforcing IST rate limits, immediate failover, and staggered rescheduling on exhaustion.
+ */
+@Service
+public class LinkedInProcessorService {
+
+    private static final Duration RATE_LIMIT_COOLDOWN = Duration.ofMinutes(1);
+    private static final Duration BLOCKED_999_COOLDOWN = Duration.ofMinutes(5);
+    private static final Duration SESSION_REJECTED_COOLDOWN = Duration.ofHours(1);
+
+    private final RoutingRepository routingRepository;
+    private final FallbackChainRepository fallbackChainRepository;
+    private final AlumniRepository alumniRepository;
+    private final OutboxEventRepository outboxEventRepository;
+    private final AesGcmCryptoService cryptoService;
+    private final IstRateLimitService rateLimitService;
+    private final SettingsCacheService settingsCacheService;
+    private final VoyagerProfileFetcher profileFetcher;
+    private final StringRedisTemplate redis;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
+
+    public LinkedInProcessorService(
+            RoutingRepository routingRepository,
+            FallbackChainRepository fallbackChainRepository,
+            AlumniRepository alumniRepository,
+            OutboxEventRepository outboxEventRepository,
+            AesGcmCryptoService cryptoService,
+            IstRateLimitService rateLimitService,
+            SettingsCacheService settingsCacheService,
+            VoyagerProfileFetcher profileFetcher,
+            StringRedisTemplate redis,
+            ObjectMapper objectMapper,
+            Clock clock) {
+        this.routingRepository = routingRepository;
+        this.fallbackChainRepository = fallbackChainRepository;
+        this.alumniRepository = alumniRepository;
+        this.outboxEventRepository = outboxEventRepository;
+        this.cryptoService = cryptoService;
+        this.rateLimitService = rateLimitService;
+        this.settingsCacheService = settingsCacheService;
+        this.profileFetcher = profileFetcher;
+        this.redis = redis;
+        this.objectMapper = objectMapper;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public ProcessOutcome processJob(String username) {
+        if (username == null || username.isBlank()) {
+            return ProcessOutcome.SKIPPED;
+        }
+        List<Routing> routings = routingRepository.findAll();
+        if (routings.isEmpty()) {
+            rescheduleExhausted(username, List.of());
+            return ProcessOutcome.RESCHEDULED;
+        }
+        List<FallbackChain> chain = fallbackChainRepository.findByRoutingIdOrderByPositionAsc(routings.getFirst().getId());
+        if (chain.isEmpty()) {
+            rescheduleExhausted(username, List.of());
+            return ProcessOutcome.RESCHEDULED;
+        }
+
+        for (FallbackChain hop : chain) {
+            LinkedInAccount account = hop.getAccount();
+            if (rateLimitService.isAccountBlocked(account.getId())) {
+                continue;
+            }
+            if (!rateLimitService.tryConsume(account.getId(), account.getRateLimit(), account.getInterval())) {
+                continue;
+            }
+
+            try {
+                LinkedInSession session = decryptSession(account);
+                ExtractedProfile extracted = profileFetcher.fetch(username, session);
+                publishSuccess(username, extracted);
+                return ProcessOutcome.SUCCEEDED;
+            } catch (LinkedInRateLimitedException ex) {
+                rateLimitService.markBlocked(account.getId(), RATE_LIMIT_COOLDOWN);
+            } catch (LinkedInBlockedException ex) {
+                rateLimitService.markBlocked(account.getId(), BLOCKED_999_COOLDOWN);
+            } catch (SessionRejectedException ex) {
+                rateLimitService.markBlocked(account.getId(), SESSION_REJECTED_COOLDOWN);
+            } catch (ProfileNotFoundException ex) {
+                publishFailure(username, ex.getErrorCode());
+                return ProcessOutcome.FAILED;
+            } catch (LinkedInApiException ex) {
+                publishFailure(username, ex.getErrorCode());
+                return ProcessOutcome.FAILED;
+            }
+        }
+
+        rescheduleExhausted(username, chain);
+        return ProcessOutcome.RESCHEDULED;
+    }
+
+    private LinkedInSession decryptSession(LinkedInAccount account) {
+        UUID id = account.getId();
+        String cookie = cryptoService.decrypt(account.getCookie(), "linked_in_accounts:" + id + ":cookie");
+        String userAgent = cryptoService.decrypt(account.getUserAgent(), "linked_in_accounts:" + id + ":user_agent");
+        return LinkedInSession.fromAccount(cookie, userAgent);
+    }
+
+    private void publishSuccess(String username, ExtractedProfile profile) {
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("username", username);
+        payload.put("success", "true");
+        if (profile.fullName() != null) payload.put("name", profile.fullName());
+        if (profile.profilePic() != null) payload.put("profilePic", profile.profilePic());
+        if (profile.educationSummary() != null) payload.put("education", profile.educationSummary());
+        if (profile.graduationYear() != null) payload.put("year", String.valueOf(profile.graduationYear()));
+        payload.put("psgCse", String.valueOf(profile.psgCse()));
+
+        List<ScrapeResult.CompanyResult> positions = profile.positions().stream()
+                .map(p -> new ScrapeResult.CompanyResult(p.company(), p.logo(), p.title(), p.latest()))
+                .toList();
+        try {
+            payload.put("positions", objectMapper.writeValueAsString(positions));
+        } catch (JacksonException ex) {
+            payload.put("positions", "[]");
+        }
+
+        MapRecord<String, String, String> record = StreamRecords.mapBacked(payload)
+                .withStreamKey(ScrapeResultConsumer.STREAM);
+        redis.opsForStream().add(record);
+    }
+
+    private void publishFailure(String username, String errorCode) {
+        MapRecord<String, String, String> record = StreamRecords.mapBacked(Map.of(
+                        "username", username,
+                        "success", "false",
+                        "error", errorCode))
+                .withStreamKey(ScrapeResultConsumer.STREAM);
+        redis.opsForStream().add(record);
+    }
+
+    private void rescheduleExhausted(String username, List<FallbackChain> chain) {
+        Alumni alumni = alumniRepository.findById(username).orElse(null);
+        if (alumni == null) {
+            return;
+        }
+        int intervalSeconds = settingsCacheService.getInterRequestIntervalSeconds();
+        Instant now = Instant.now(clock);
+        Instant earliestReset = chain.stream()
+                .map(hop -> rateLimitService.nextResetTime(hop.getAccount().getInterval()))
+                .min(Instant::compareTo)
+                .orElse(now.plusSeconds(intervalSeconds));
+
+        Instant maxScheduled = alumniRepository.findMaxScheduledByStatus(AlumniStatus.SCHEDULED)
+                .map(existing -> existing.plusSeconds(intervalSeconds))
+                .orElse(earliestReset);
+
+        Instant nextSlot = earliestReset.isAfter(maxScheduled) ? earliestReset : maxScheduled;
+        alumni.setStatus(AlumniStatus.SCHEDULED);
+        alumni.setScheduled(nextSlot);
+        alumni.setError("RATE_LIMIT_EXHAUSTED");
+
+        if (!outboxEventRepository.existsByAggregateIdAndStatus(username, OutboxStatus.PENDING)) {
+            outboxEventRepository.save(new OutboxEvent("ALUMNI", username, "RESCHEDULE", "{}"));
+        }
+    }
+
+    public enum ProcessOutcome {
+        SUCCEEDED,
+        FAILED,
+        RESCHEDULED,
+        SKIPPED
+    }
+}

@@ -17,7 +17,7 @@ import psgtech.cse.linkedindataextractor.worker.service.OutboxPublisher;
 import psgtech.cse.linkedindataextractor.worker.service.ScrapeResultConsumer;
 
 @SpringBootTest
-@TestPropertySource(properties = {"spring.datasource.url=jdbc:postgresql://localhost:5432/postgres?sslmode=disable", "spring.datasource.username=postgres", "spring.datasource.password=local_test_only", "spring.data.redis.url=redis://localhost:6379", "app.security.aes-master-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "app.security.jwt-secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
+@TestPropertySource(properties = {"spring.task.scheduling.enabled=false", "spring.datasource.url=jdbc:postgresql://localhost:5432/postgres?sslmode=disable", "spring.datasource.username=postgres", "spring.datasource.password=local_test_only", "spring.data.redis.url=redis://localhost:6379", "app.security.aes-master-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "app.security.jwt-secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
 class WorkerIntegrationTest {
  @Autowired JdbcTemplate jdbc;
  @Autowired StringRedisTemplate redis;
@@ -31,6 +31,7 @@ class WorkerIntegrationTest {
    jdbc.update("INSERT INTO outbox(aggregate_type,aggregate_id,event_type,payload,status) VALUES ('ALUMNI',?,'INGEST','{}','PENDING')", username);
    assertThat(publisher.publishPending(10)).isEqualTo(1);
    assertThat(jdbc.queryForObject("SELECT status FROM alumni WHERE url=?", String.class, username)).isEqualTo(AlumniStatus.PROCESSING.name());
+   assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM outbox WHERE aggregate_id=?", Integer.class, username)).isZero();
   } finally { jdbc.update("DELETE FROM outbox WHERE aggregate_id=?", username); jdbc.update("DELETE FROM alumni WHERE url=?", username); }
  }
 

@@ -40,8 +40,7 @@ public class OutboxPublisher {
                     .withStreamKey(STREAM);
             redis.opsForStream().add(record);
             profile.setStatus(AlumniStatus.PROCESSING);
-            event.setStatus(OutboxStatus.PUBLISHED);
-            event.setPublishedAt(Instant.now());
+            outbox.delete(event);
             published++;
         }
         return published;
