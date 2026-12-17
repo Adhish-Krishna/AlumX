@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,7 +38,7 @@ class SchedulerIntegrationTest {
         String u1 = prefix + "-1";
         String u2 = prefix + "-2";
         String u3 = prefix + "-3";
-        Instant dueNow = Instant.now().truncatedTo(ChronoUnit.MICROS).minusSeconds(5);
+        Instant dueNow = Instant.parse("2000-01-01T00:00:00Z");
 
         try {
             jdbc.update("INSERT INTO alumni(url, status, scheduled) VALUES (?, 'SCHEDULED', ?)",
