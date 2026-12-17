@@ -46,6 +46,13 @@ public class SettingsCacheService {
         return SettingKey.INTER_REQUEST_INTERVAL_SECONDS.parseAndValidate(raw);
     }
 
+    public int getMaxProfileRetries() {
+        String raw = cache.getOrDefault(
+                SettingKey.MAX_PROFILE_RETRIES.getKeyName(),
+                SettingKey.MAX_PROFILE_RETRIES.getDefaultValue());
+        return SettingKey.MAX_PROFILE_RETRIES.parseAndValidate(raw);
+    }
+
     public Map<String, String> snapshot() {
         if (cache.isEmpty()) {
             reload();

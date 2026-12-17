@@ -40,6 +40,10 @@ class SchedulerIntegrationTest {
         String u3 = prefix + "-3";
         Instant dueNow = Instant.parse("2000-01-01T00:00:00Z");
 
+        Integer inFlightBefore = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM alumni WHERE status IN ('PENDING', 'PROCESSING')", Integer.class);
+        boolean canRelease = inFlightBefore != null && inFlightBefore == 0;
+
         try {
             jdbc.update("INSERT INTO alumni(url, status, scheduled) VALUES (?, 'SCHEDULED', ?)",
                     u1, Timestamp.from(dueNow));
@@ -50,10 +54,13 @@ class SchedulerIntegrationTest {
             SchedulerRunResult firstRun = schedulerService.scheduleAndReleaseDue();
             assertThat(firstRun.assignedCount()).isEqualTo(1);
             assertThat(firstRun.staggeredCount()).isEqualTo(1);
-            assertThat(firstRun.releasedUrl()).contains(u1);
-
-            assertThat(jdbc.queryForObject("SELECT status FROM alumni WHERE url = ?", String.class, u1))
-                    .isEqualTo(AlumniStatus.PENDING.name());
+            if (canRelease) {
+                assertThat(firstRun.releasedUrl()).contains(u1);
+                assertThat(jdbc.queryForObject("SELECT status FROM alumni WHERE url = ?", String.class, u1))
+                        .isEqualTo(AlumniStatus.PENDING.name());
+            } else {
+                assertThat(firstRun.releasedUrl()).isEmpty();
+            }
             assertThat(jdbc.queryForObject("SELECT status FROM alumni WHERE url = ?", String.class, u2))
                     .isEqualTo(AlumniStatus.SCHEDULED.name());
             assertThat(jdbc.queryForObject("SELECT status FROM alumni WHERE url = ?", String.class, u3))

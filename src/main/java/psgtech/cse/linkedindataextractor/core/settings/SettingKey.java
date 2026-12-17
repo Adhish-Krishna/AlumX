@@ -8,7 +8,8 @@ import java.util.Optional;
  */
 public enum SettingKey {
 
-    INTER_REQUEST_INTERVAL_SECONDS("inter_request_interval_seconds", 1, 86400, "30");
+    INTER_REQUEST_INTERVAL_SECONDS("inter_request_interval_seconds", 1, 86400, "30"),
+    MAX_PROFILE_RETRIES("max_profile_retries", 0, 100, "1");
 
     private final String keyName;
     private final int minValue;

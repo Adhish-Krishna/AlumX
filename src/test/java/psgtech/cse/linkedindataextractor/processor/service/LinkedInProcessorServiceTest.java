@@ -115,6 +115,7 @@ class LinkedInProcessorServiceTest {
         when(rateLimitService.tryConsume(acc1.getId(), 30, RateLimitInterval.DAY)).thenReturn(false);
 
         when(alumniRepository.findById("ada")).thenReturn(Optional.of(alumni));
+        when(settingsCacheService.getMaxProfileRetries()).thenReturn(1);
         when(settingsCacheService.getInterRequestIntervalSeconds()).thenReturn(30);
         when(rateLimitService.nextResetTime(RateLimitInterval.DAY)).thenReturn(istReset);
         when(alumniRepository.findMaxScheduledByStatus(AlumniStatus.SCHEDULED))
@@ -125,8 +126,30 @@ class LinkedInProcessorServiceTest {
 
         assertThat(outcome).isEqualTo(ProcessOutcome.RESCHEDULED);
         assertThat(alumni.getStatus()).isEqualTo(AlumniStatus.SCHEDULED);
+        assertThat(alumni.getRetryCount()).isEqualTo(1);
         assertThat(alumni.getScheduled()).isEqualTo(istReset.plusSeconds(30));
         assertThat(alumni.getError()).isEqualTo("RATE_LIMIT_EXHAUSTED");
         verify(outboxEventRepository).save(any());
+    }
+
+    @Test
+    void marksFailedWhenMaxProfileRetriesExhausted() {
+        Routing routing = new Routing("default");
+        LinkedInAccount acc1 = new LinkedInAccount(UUID.randomUUID(), "acc1", "c1", "u1", 30, RateLimitInterval.DAY);
+        Alumni alumni = new Alumni("ada", AlumniStatus.PROCESSING, null);
+        alumni.setRetryCount(1);
+
+        when(routingRepository.findAll()).thenReturn(List.of(routing));
+        when(fallbackChainRepository.findByRoutingIdOrderByPositionAsc(routing.getId()))
+                .thenReturn(List.of(new FallbackChain(acc1, routing, 0)));
+        when(rateLimitService.isAccountBlocked(acc1.getId())).thenReturn(true);
+        when(alumniRepository.findById("ada")).thenReturn(Optional.of(alumni));
+        when(settingsCacheService.getMaxProfileRetries()).thenReturn(1);
+
+        ProcessOutcome outcome = service.processJob("ada");
+
+        assertThat(outcome).isEqualTo(ProcessOutcome.FAILED);
+        assertThat(alumni.getStatus()).isEqualTo(AlumniStatus.FAILED);
+        assertThat(alumni.getError()).isEqualTo("RATE_LIMIT_EXHAUSTED");
     }
 }

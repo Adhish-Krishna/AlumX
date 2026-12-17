@@ -26,12 +26,15 @@ import psgtech.cse.linkedindataextractor.api.validation.LinkedInUrlValidator;
 import psgtech.cse.linkedindataextractor.core.domain.Alumni;
 import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
 import psgtech.cse.linkedindataextractor.core.domain.Note;
+import psgtech.cse.linkedindataextractor.core.domain.OutboxEvent;
+import psgtech.cse.linkedindataextractor.core.domain.OutboxStatus;
 import psgtech.cse.linkedindataextractor.core.domain.Position;
 import psgtech.cse.linkedindataextractor.core.exception.BadRequestException;
 import psgtech.cse.linkedindataextractor.core.exception.ConflictException;
 import psgtech.cse.linkedindataextractor.core.exception.ResourceNotFoundException;
 import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
 import psgtech.cse.linkedindataextractor.core.repository.NoteRepository;
+import psgtech.cse.linkedindataextractor.core.repository.OutboxEventRepository;
 import psgtech.cse.linkedindataextractor.core.repository.PositionRepository;
 
 @Service
@@ -40,6 +43,7 @@ public class ProfileService {
     private final AlumniRepository alumniRepository;
     private final PositionRepository positionRepository;
     private final NoteRepository noteRepository;
+    private final OutboxEventRepository outboxEventRepository;
     private final int maxPageLimit;
     private final int defaultPageLimit;
     private final int maxBulkRetrySize;
@@ -48,12 +52,14 @@ public class ProfileService {
             AlumniRepository alumniRepository,
             PositionRepository positionRepository,
             NoteRepository noteRepository,
+            OutboxEventRepository outboxEventRepository,
             @Value("${app.profile.max-page-limit:100}") int maxPageLimit,
             @Value("${app.profile.default-page-limit:25}") int defaultPageLimit,
             @Value("${app.profile.max-bulk-retry-size:500}") int maxBulkRetrySize) {
         this.alumniRepository = alumniRepository;
         this.positionRepository = positionRepository;
         this.noteRepository = noteRepository;
+        this.outboxEventRepository = outboxEventRepository;
         this.maxPageLimit = maxPageLimit;
         this.defaultPageLimit = defaultPageLimit;
         this.maxBulkRetrySize = maxBulkRetrySize;
@@ -155,16 +161,24 @@ public class ProfileService {
                     "PROFILE_NOT_FAILED",
                     "Only FAILED profiles can be retried; current status is " + alumni.getStatus());
         }
-        alumni.setStatus(AlumniStatus.PENDING);
+        alumni.setStatus(AlumniStatus.SCHEDULED);
+        alumni.setScheduled(null);
         alumni.setError(null);
+        alumni.setRetryCount(0);
         alumniRepository.save(alumni);
+        ensurePendingOutbox(slug);
         return new RetryResponse(1);
     }
 
     @Transactional
     public RetryResponse retryBulk(BulkRetryRequest request) {
         if (request.retryAllFailed()) {
+            List<String> failedSlugs = alumniRepository.findByStatus(AlumniStatus.FAILED)
+                    .stream()
+                    .map(Alumni::getUrl)
+                    .toList();
             int count = alumniRepository.bulkRetryAllFailed();
+            failedSlugs.forEach(this::ensurePendingOutbox);
             return new RetryResponse(count);
         }
         if (request.urls() == null || request.urls().isEmpty()) {
@@ -181,8 +195,20 @@ public class ProfileService {
                 .map(ProfileService::normalizeSlugOrUrl)
                 .distinct()
                 .toList();
+        List<String> failedSlugs = alumniRepository.findAllByUrlIn(slugs)
+                .stream()
+                .filter(a -> a.getStatus() == AlumniStatus.FAILED)
+                .map(Alumni::getUrl)
+                .toList();
         int count = alumniRepository.bulkRetryFailedByUrls(slugs);
+        failedSlugs.forEach(this::ensurePendingOutbox);
         return new RetryResponse(count);
+    }
+
+    private void ensurePendingOutbox(String slug) {
+        if (!outboxEventRepository.existsByAggregateIdAndStatus(slug, OutboxStatus.PENDING)) {
+            outboxEventRepository.save(new OutboxEvent("ALUMNI", slug, "RETRY", "{}"));
+        }
     }
 
     @Transactional(readOnly = true)

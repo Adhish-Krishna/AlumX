@@ -94,13 +94,11 @@ public class LinkedInProcessorService {
         }
         List<Routing> routings = routingRepository.findAll();
         if (routings.isEmpty()) {
-            rescheduleExhausted(username, List.of());
-            return ProcessOutcome.RESCHEDULED;
+            return rescheduleOrFailExhausted(username, List.of());
         }
         List<FallbackChain> chain = fallbackChainRepository.findByRoutingIdOrderByPositionAsc(routings.getFirst().getId());
         if (chain.isEmpty()) {
-            rescheduleExhausted(username, List.of());
-            return ProcessOutcome.RESCHEDULED;
+            return rescheduleOrFailExhausted(username, List.of());
         }
 
         for (FallbackChain hop : chain) {
@@ -132,8 +130,7 @@ public class LinkedInProcessorService {
             }
         }
 
-        rescheduleExhausted(username, chain);
-        return ProcessOutcome.RESCHEDULED;
+        return rescheduleOrFailExhausted(username, chain);
     }
 
     private LinkedInSession decryptSession(LinkedInAccount account) {
@@ -176,11 +173,18 @@ public class LinkedInProcessorService {
         redis.opsForStream().add(record);
     }
 
-    private void rescheduleExhausted(String username, List<FallbackChain> chain) {
+    private ProcessOutcome rescheduleOrFailExhausted(String username, List<FallbackChain> chain) {
         Alumni alumni = alumniRepository.findById(username).orElse(null);
         if (alumni == null) {
-            return;
+            return ProcessOutcome.SKIPPED;
         }
+        int maxRetries = settingsCacheService.getMaxProfileRetries();
+        if (alumni.getRetryCount() >= maxRetries) {
+            alumni.setStatus(AlumniStatus.FAILED);
+            alumni.setError("RATE_LIMIT_EXHAUSTED");
+            return ProcessOutcome.FAILED;
+        }
+
         int intervalSeconds = settingsCacheService.getInterRequestIntervalSeconds();
         Instant now = Instant.now(clock);
         Instant earliestReset = chain.stream()
@@ -193,6 +197,7 @@ public class LinkedInProcessorService {
                 .orElse(earliestReset);
 
         Instant nextSlot = earliestReset.isAfter(maxScheduled) ? earliestReset : maxScheduled;
+        alumni.setRetryCount(alumni.getRetryCount() + 1);
         alumni.setStatus(AlumniStatus.SCHEDULED);
         alumni.setScheduled(nextSlot);
         alumni.setError("RATE_LIMIT_EXHAUSTED");
@@ -200,6 +205,7 @@ public class LinkedInProcessorService {
         if (!outboxEventRepository.existsByAggregateIdAndStatus(username, OutboxStatus.PENDING)) {
             outboxEventRepository.save(new OutboxEvent("ALUMNI", username, "RESCHEDULE", "{}"));
         }
+        return ProcessOutcome.RESCHEDULED;
     }
 
     public enum ProcessOutcome {

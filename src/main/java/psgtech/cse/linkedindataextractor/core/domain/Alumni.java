@@ -43,6 +43,9 @@ public class Alumni {
     @Column(name = "error", length = 512)
     private String error;
 
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -136,6 +139,14 @@ public class Alumni {
 
     public void setError(String error) {
         this.error = error;
+    }
+
+    public int getRetryCount() {
+        return retryCount;
+    }
+
+    public void setRetryCount(int retryCount) {
+        this.retryCount = retryCount;
     }
 
     public Instant getCreatedAt() {

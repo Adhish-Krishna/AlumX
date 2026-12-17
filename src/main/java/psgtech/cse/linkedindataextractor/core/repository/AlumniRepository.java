@@ -34,14 +34,14 @@ public interface AlumniRepository extends JpaRepository<Alumni, String> {
     Optional<Instant> findMaxScheduledByStatus(@Param("status") AlumniStatus status);
 
     @Modifying
-    @Query("UPDATE Alumni a SET a.status = psgtech.cse.linkedindataextractor.core.domain.AlumniStatus.PENDING, "
-            + "a.error = NULL, a.updatedAt = CURRENT_TIMESTAMP "
+    @Query("UPDATE Alumni a SET a.status = psgtech.cse.linkedindataextractor.core.domain.AlumniStatus.SCHEDULED, "
+            + "a.scheduled = NULL, a.error = NULL, a.retryCount = 0, a.updatedAt = CURRENT_TIMESTAMP "
             + "WHERE a.status = psgtech.cse.linkedindataextractor.core.domain.AlumniStatus.FAILED")
     int bulkRetryAllFailed();
 
     @Modifying
-    @Query("UPDATE Alumni a SET a.status = psgtech.cse.linkedindataextractor.core.domain.AlumniStatus.PENDING, "
-            + "a.error = NULL, a.updatedAt = CURRENT_TIMESTAMP "
+    @Query("UPDATE Alumni a SET a.status = psgtech.cse.linkedindataextractor.core.domain.AlumniStatus.SCHEDULED, "
+            + "a.scheduled = NULL, a.error = NULL, a.retryCount = 0, a.updatedAt = CURRENT_TIMESTAMP "
             + "WHERE a.status = psgtech.cse.linkedindataextractor.core.domain.AlumniStatus.FAILED AND a.url IN :urls")
     int bulkRetryFailedByUrls(@Param("urls") Collection<String> urls);
 }
