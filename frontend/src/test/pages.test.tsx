@@ -1,0 +1,224 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { accountsApi, authApi, notificationsApi, profilesApi, routingApi, settingsApi } from '@/api/endpoints'
+import { AuthProvider } from '@/context/AuthContext'
+import { ThemeProvider } from '@/context/ThemeContext'
+import { IngestPage } from '@/pages/IngestPage'
+import { LoginPage } from '@/pages/LoginPage'
+import { NotificationsPage } from '@/pages/NotificationsPage'
+import { ProfilesPage } from '@/pages/ProfilesPage'
+import { RoutingPage } from '@/pages/RoutingPage'
+import { SettingsPage } from '@/pages/SettingsPage'
+
+describe('Frontend pages', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.spyOn(authApi, 'me').mockRejectedValue(new Error('Unauthorized'))
+  })
+
+  it('validates and submits LoginPage', async () => {
+    const loginSpy = vi
+      .spyOn(authApi, 'login')
+      .mockResolvedValue({ username: 'admin', message: 'Logged in' })
+
+    render(
+      <MemoryRouter>
+        <ThemeProvider>
+          <AuthProvider>
+            <LoginPage />
+          </AuthProvider>
+        </ThemeProvider>
+      </MemoryRouter>,
+    )
+
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'admin' } })
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'SecretPass123' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+
+    await waitFor(() => {
+      expect(loginSpy).toHaveBeenCalledWith({ userName: 'admin', password: 'SecretPass123' })
+    })
+  })
+
+  it('shows live valid and invalid line counts in IngestPage Batch URLs', async () => {
+    render(
+      <MemoryRouter>
+        <IngestPage />
+      </MemoryRouter>,
+    )
+
+    const batchTab = screen.getByRole('tab', { name: 'Batch URLs' })
+    fireEvent.mouseDown(batchTab)
+    fireEvent.click(batchTab)
+
+    const textarea = await screen.findByPlaceholderText(/arjun-kumar/i)
+    fireEvent.change(textarea, {
+      target: {
+        value: 'https://www.linkedin.com/in/arjun-kumar\nhttp://linkedin.com/company/bad',
+      },
+    })
+
+    expect(screen.getByText(/1 valid/i)).toBeInTheDocument()
+    expect(screen.getByText(/1 invalid \(line 2\)/i)).toBeInTheDocument()
+  })
+
+  it('displays routing chain and marks unsaved changes on reorder', async () => {
+    vi.spyOn(accountsApi, 'list').mockResolvedValue([
+      {
+        id: 'acc-1',
+        name: 'bot-01',
+        rateLimit: 30,
+        interval: 'DAY',
+        blocked: false,
+        consecutiveErrors: 0,
+        blockedAt: null,
+        blockedReason: null,
+        createdAt: '2026-12-18T00:00:00Z',
+        updatedAt: '2026-12-18T00:00:00Z',
+      },
+      {
+        id: 'acc-2',
+        name: 'bot-02',
+        rateLimit: 15,
+        interval: 'DAY',
+        blocked: false,
+        consecutiveErrors: 0,
+        blockedAt: null,
+        blockedReason: null,
+        createdAt: '2026-12-18T00:00:00Z',
+        updatedAt: '2026-12-18T00:00:00Z',
+      },
+    ])
+    vi.spyOn(routingApi, 'list').mockResolvedValue([
+      {
+        id: 'route-1',
+        name: 'primary-chain',
+        chain: [
+          { accountId: 'acc-1', accountName: 'bot-01', position: 0 },
+          { accountId: 'acc-2', accountName: 'bot-02', position: 1 },
+        ],
+        createdAt: '2026-12-18T00:00:00Z',
+        updatedAt: '2026-12-18T00:00:00Z',
+      },
+    ])
+
+    render(
+      <MemoryRouter>
+        <RoutingPage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('bot-01')).toBeInTheDocument()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move bot-02 up' }))
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+  })
+
+  it('loads and resets SettingsPage defaults', async () => {
+    vi.spyOn(settingsApi, 'get').mockResolvedValue({
+      settings: {
+        inter_request_interval_seconds: '45',
+        max_profile_retries: '3',
+      },
+    })
+
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>,
+    )
+
+    const intervalInput = await screen.findByLabelText('Delay between requests (seconds)')
+    await waitFor(() => {
+      expect(intervalInput).toHaveValue(45)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to defaults' }))
+    expect(intervalInput).toHaveValue(30)
+    expect(screen.getByLabelText('Max automatic retries')).toHaveValue(1)
+  })
+
+  it('sorts ProfilesPage rows in ascending order of scheduled/updated time', async () => {
+    vi.spyOn(profilesApi, 'listPublic').mockResolvedValue([
+      {
+        Name: null,
+        'Profile Pic': null,
+        'Latest Company': null,
+        'Latest Position': null,
+        Education: null,
+        'PSG CSE': null,
+        'PSG Year': null,
+        'LinkedIn URL': 'https://www.linkedin.com/in/later-user',
+        notes: [],
+      },
+      {
+        Name: null,
+        'Profile Pic': null,
+        'Latest Company': null,
+        'Latest Position': null,
+        Education: null,
+        'PSG CSE': null,
+        'PSG Year': null,
+        'LinkedIn URL': 'https://www.linkedin.com/in/earlier-user',
+        notes: [],
+      },
+    ])
+
+    vi.spyOn(profilesApi, 'getDetailed').mockImplementation(async (slug: string) => ({
+      slug,
+      linkedInUrl: `https://www.linkedin.com/in/${slug}`,
+      name: null,
+      profilePic: null,
+      education: null,
+      year: null,
+      psgCse: null,
+      status: 'SCHEDULED',
+      scheduled: slug === 'earlier-user' ? '2026-12-18T06:21:00Z' : '2026-12-18T18:36:00Z',
+      error: null,
+      positions: [],
+      notes: [],
+      createdAt: '2026-12-18T06:00:00Z',
+      updatedAt: '2026-12-18T06:00:00Z',
+    }))
+
+    render(
+      <MemoryRouter>
+        <ProfilesPage />
+      </MemoryRouter>,
+    )
+
+    await screen.findByText('@earlier-user')
+    const links = screen.getAllByRole('link')
+    expect(links.map((el) => el.textContent)).toEqual(['@earlier-user', '@later-user'])
+  })
+
+  it('renders blocked account notifications and marks read', async () => {
+    vi.spyOn(notificationsApi, 'list').mockResolvedValue([
+      {
+        id: 'notif-1',
+        accountId: 'acc-1',
+        accountName: 'bot-01',
+        type: 'ACCOUNT_BLOCKED',
+        message: "Account 'bot-01' was blocked after 3 consecutive errors (LINKEDIN_BLOCKED_999).",
+        read: false,
+        createdAt: '2026-12-18T06:00:00Z',
+      },
+    ])
+    const markReadSpy = vi.spyOn(notificationsApi, 'markRead').mockResolvedValue(undefined)
+
+    render(
+      <MemoryRouter>
+        <NotificationsPage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText(/Account 'bot-01' was blocked/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+
+    await waitFor(() => {
+      expect(markReadSpy).toHaveBeenCalledWith('notif-1')
+    })
+  })
+})
