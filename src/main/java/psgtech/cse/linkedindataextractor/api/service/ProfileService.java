@@ -216,7 +216,7 @@ public class ProfileService {
         CSVFormat format = CSVFormat.DEFAULT.builder()
                 .setHeader(
                         "Name", "Profile Pic", "Latest Company", "Latest Position",
-                        "Education", "PSG CSE", "PSG Year", "LinkedIn URL")
+                        "Education", "PSG CSE", "PSG Year", "LinkedIn URL", "notes")
                 .build();
 
         try (OutputStreamWriter writer = new OutputStreamWriter(outputStream, StandardCharsets.UTF_8);
@@ -236,11 +236,22 @@ public class ProfileService {
                         .findByAlumniUrlInOrderByCreatedAtDesc(slugs)
                         .stream()
                         .collect(Collectors.groupingBy(p -> p.getAlumni().getUrl()));
+                Map<String, List<String>> notesBySlug = new HashMap<>();
+                for (Note note : noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(slugs)) {
+                    notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
+                }
 
                 for (Alumni a : rows) {
-                    Position latestPos = resolveLatestPosition(positionsBySlug.getOrDefault(a.getUrl(), List.of()));
-                    String latestCompany = latestPos != null ? latestPos.getCompany().getName() : "";
-                    String latestTitle = latestPos != null ? latestPos.getPosition() : "";
+                    List<Position> orderedPositions = positionsBySlug.getOrDefault(a.getUrl(), List.of()).stream()
+                            .sorted((p1, p2) -> Boolean.compare(p2.isLatest(), p1.isLatest()))
+                            .toList();
+                    String companies = orderedPositions.stream()
+                            .map(p -> p.getCompany().getName())
+                            .collect(Collectors.joining(", "));
+                    String positions = orderedPositions.stream()
+                            .map(Position::getPosition)
+                            .collect(Collectors.joining(", "));
+                    String joinedNotes = String.join(", ", notesBySlug.getOrDefault(a.getUrl(), List.of()));
                     String linkedInUrl = a.getFullLinkedInUrl();
                     if (!linkedInUrl.endsWith("/")) {
                         linkedInUrl = linkedInUrl + "/";
@@ -249,12 +260,13 @@ public class ProfileService {
                     printer.printRecord(
                             CsvSanitizer.sanitizeCell(a.getName()),
                             CsvSanitizer.sanitizeCell(allowHttpsOnly(a.getProfilePic())),
-                            CsvSanitizer.sanitizeCell(latestCompany),
-                            CsvSanitizer.sanitizeCell(latestTitle),
+                            CsvSanitizer.sanitizeCell(companies),
+                            CsvSanitizer.sanitizeCell(positions),
                             CsvSanitizer.sanitizeCell(a.getEducation()),
                             formatPsgCse(a.getPsgCse()),
                             a.getYear() != null ? a.getYear().toString() : "",
-                            CsvSanitizer.sanitizeCell(linkedInUrl));
+                            CsvSanitizer.sanitizeCell(linkedInUrl),
+                            CsvSanitizer.sanitizeCell(joinedNotes));
                 }
                 printer.flush();
                 page++;

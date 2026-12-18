@@ -18,6 +18,7 @@ import org.springframework.data.domain.PageRequest;
 import psgtech.cse.linkedindataextractor.core.domain.Alumni;
 import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
 import psgtech.cse.linkedindataextractor.core.domain.Company;
+import psgtech.cse.linkedindataextractor.core.domain.Note;
 import psgtech.cse.linkedindataextractor.core.domain.Position;
 import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
 import psgtech.cse.linkedindataextractor.core.repository.NoteRepository;
@@ -42,7 +43,7 @@ class ProfileServiceExportTest {
     }
 
     @Test
-    void exportsOnlyFinishedProfilesInExactFormat() throws Exception {
+    void exportsOnlyFinishedProfilesWithQuotedMultiValuesAndNotes() throws Exception {
         Alumni alumni = new Alumni("ajayrajakumar", AlumniStatus.FINISHED, null);
         alumni.setName("Ajaykumar Rajakumar");
         alumni.setProfilePic("https://media.licdn.com/pic.jpg");
@@ -50,13 +51,20 @@ class ProfileServiceExportTest {
         alumni.setPsgCse(true);
         alumni.setYear(2007);
 
-        Company company = new Company("eShipz", null);
-        Position pos = new Position(alumni, company, "Co-Founder", true);
+        Company c1 = new Company("eShipz", null);
+        Company c2 = new Company("Infosys", null);
+        Position pos1 = new Position(alumni, c1, "Co-Founder", true);
+        Position pos2 = new Position(alumni, c2, "Systems Engineer", false);
+
+        Note n1 = new Note(alumni, "Batch 2007");
+        Note n2 = new Note(alumni, "Verified");
 
         when(alumniRepository.findByStatusOrderByCreatedAtDesc(eq(AlumniStatus.FINISHED), eq(PageRequest.of(0, 100))))
                 .thenReturn(new PageImpl<>(List.of(alumni)));
         when(positionRepository.findByAlumniUrlInOrderByCreatedAtDesc(List.of("ajayrajakumar")))
-                .thenReturn(List.of(pos));
+                .thenReturn(List.of(pos2, pos1));
+        when(noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(List.of("ajayrajakumar")))
+                .thenReturn(List.of(n1, n2));
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         service.exportCsv(out);
@@ -64,10 +72,11 @@ class ProfileServiceExportTest {
 
         verify(alumniRepository).findByStatusOrderByCreatedAtDesc(AlumniStatus.FINISHED, PageRequest.of(0, 100));
         assertThat(csv).startsWith(
-                "Name,Profile Pic,Latest Company,Latest Position,Education,PSG CSE,PSG Year,LinkedIn URL");
+                "Name,Profile Pic,Latest Company,Latest Position,Education,PSG CSE,PSG Year,LinkedIn URL,notes");
         assertThat(csv).contains(
-                "Ajaykumar Rajakumar,https://media.licdn.com/pic.jpg,eShipz,Co-Founder,"
+                "Ajaykumar Rajakumar,https://media.licdn.com/pic.jpg,"
+                        + "\"eShipz, Infosys\",\"Co-Founder, Systems Engineer\","
                         + "\"PSG College of Technology - BE, Computer Science & Engineering\","
-                        + "Yes,2007,https://www.linkedin.com/in/ajayrajakumar/");
+                        + "Yes,2007,https://www.linkedin.com/in/ajayrajakumar/,\"Batch 2007, Verified\"");
     }
 }
