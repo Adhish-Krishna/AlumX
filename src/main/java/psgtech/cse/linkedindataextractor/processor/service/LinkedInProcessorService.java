@@ -4,6 +4,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -98,13 +99,14 @@ public class LinkedInProcessorService {
         }
         List<Routing> routings = routingRepository.findAll();
         if (routings.isEmpty()) {
-            return rescheduleOrFailExhausted(username, List.of());
+            return markFailed(username, "NO_ROUTING_CHAIN");
         }
         List<FallbackChain> chain = fallbackChainRepository.findByRoutingIdOrderByPositionAsc(routings.getFirst().getId());
         if (chain.isEmpty()) {
-            return rescheduleOrFailExhausted(username, List.of());
+            return markFailed(username, "NO_ROUTING_CHAIN");
         }
 
+        List<FallbackChain> rateLimitedHops = new ArrayList<>();
         String lastError = null;
         for (FallbackChain hop : chain) {
             LinkedInAccount account = hop.getAccount();
@@ -114,46 +116,38 @@ public class LinkedInProcessorService {
                 }
                 continue;
             }
-            if (rateLimitService.isAccountBlocked(account.getId())) {
-                continue;
-            }
             if (!rateLimitService.tryConsume(account.getId(), account.getRateLimit(), account.getInterval())) {
+                rateLimitedHops.add(hop);
                 continue;
             }
 
             try {
                 LinkedInSession session = decryptSession(account);
                 ExtractedProfile extracted = profileFetcher.fetch(username, session);
-                if (account.getConsecutiveErrors() > 0) {
-                    account.setConsecutiveErrors(0);
-                    accountRepository.save(account);
-                }
                 publishSuccess(username, extracted);
                 return ProcessOutcome.SUCCEEDED;
             } catch (LinkedInRateLimitedException ex) {
                 lastError = ex.getErrorCode();
-                recordAccountError(account, ex.getErrorCode());
-            } catch (LinkedInBlockedException ex) {
+                rateLimitedHops.add(hop);
+            } catch (LinkedInBlockedException | SessionRejectedException ex) {
                 lastError = ex.getErrorCode();
-                recordAccountError(account, ex.getErrorCode());
-            } catch (SessionRejectedException ex) {
-                lastError = ex.getErrorCode();
-                recordAccountError(account, ex.getErrorCode());
+                blockAccountAndNotify(account, ex.getErrorCode());
             } catch (ProfileNotFoundException ex) {
                 publishFailure(username, ex.getErrorCode());
                 return ProcessOutcome.FAILED;
             } catch (LinkedInApiException ex) {
-                recordAccountError(account, ex.getErrorCode());
-                publishFailure(username, ex.getErrorCode());
-                return ProcessOutcome.FAILED;
+                lastError = ex.getErrorCode();
             }
         }
 
-        return rescheduleOrFailExhausted(username, chain, lastError);
+        if (!rateLimitedHops.isEmpty()) {
+            return rescheduleRateLimited(username, rateLimitedHops);
+        }
+        return markFailed(username, lastError != null ? lastError : "ACCOUNTS_BLOCKED");
     }
 
-    private void recordAccountError(LinkedInAccount account, String errorCode) {
-        boolean newlyBlocked = account.recordConsecutiveError(errorCode, Instant.now(clock));
+    private void blockAccountAndNotify(LinkedInAccount account, String errorCode) {
+        boolean newlyBlocked = account.blockImmediately(errorCode, Instant.now(clock));
         accountRepository.save(account);
         if (newlyBlocked) {
             notificationRepository.save(new Notification(
@@ -161,8 +155,8 @@ public class LinkedInProcessorService {
                     account.getId(),
                     account.getName(),
                     "ACCOUNT_BLOCKED",
-                    "Account '" + account.getName() + "' was blocked after 3 consecutive errors ("
-                            + errorCode + "). Update its credentials to unblock."));
+                    "Account '" + account.getName() + "' was blocked due to "
+                            + errorCode + ". Please update its credentials to unblock."));
         }
     }
 
@@ -206,28 +200,25 @@ public class LinkedInProcessorService {
         redis.opsForStream().add(record);
     }
 
-    private ProcessOutcome rescheduleOrFailExhausted(String username, List<FallbackChain> chain) {
-        return rescheduleOrFailExhausted(username, chain, null);
-    }
-
-    private ProcessOutcome rescheduleOrFailExhausted(String username, List<FallbackChain> chain, String lastError) {
+    private ProcessOutcome markFailed(String username, String errorCode) {
         Alumni alumni = alumniRepository.findById(username).orElse(null);
         if (alumni == null) {
             return ProcessOutcome.SKIPPED;
         }
-        String resolvedError = (lastError != null && !lastError.isBlank())
-                ? lastError
-                : (chain.isEmpty() ? "NO_ROUTING_CHAIN" : "RATE_LIMIT_EXHAUSTED");
-        int maxRetries = settingsCacheService.getMaxProfileRetries();
-        if (alumni.getRetryCount() >= maxRetries) {
-            alumni.setStatus(AlumniStatus.FAILED);
-            alumni.setError(resolvedError);
-            return ProcessOutcome.FAILED;
+        alumni.setStatus(AlumniStatus.FAILED);
+        alumni.setError(errorCode);
+        return ProcessOutcome.FAILED;
+    }
+
+    private ProcessOutcome rescheduleRateLimited(String username, List<FallbackChain> rateLimitedHops) {
+        Alumni alumni = alumniRepository.findById(username).orElse(null);
+        if (alumni == null) {
+            return ProcessOutcome.SKIPPED;
         }
 
         int intervalSeconds = settingsCacheService.getInterRequestIntervalSeconds();
         Instant now = Instant.now(clock);
-        Instant earliestReset = chain.stream()
+        Instant earliestReset = rateLimitedHops.stream()
                 .map(hop -> rateLimitService.nextResetTime(hop.getAccount().getInterval()))
                 .min(Instant::compareTo)
                 .orElse(now.plusSeconds(intervalSeconds));
@@ -237,10 +228,9 @@ public class LinkedInProcessorService {
                 .orElse(earliestReset);
 
         Instant nextSlot = earliestReset.isAfter(maxScheduled) ? earliestReset : maxScheduled;
-        alumni.setRetryCount(alumni.getRetryCount() + 1);
         alumni.setStatus(AlumniStatus.SCHEDULED);
         alumni.setScheduled(nextSlot);
-        alumni.setError(resolvedError);
+        alumni.setError("RATE_LIMIT_EXHAUSTED");
 
         if (!outboxEventRepository.existsByAggregateIdAndStatus(username, OutboxStatus.PENDING)) {
             outboxEventRepository.save(new OutboxEvent("ALUMNI", username, "RESCHEDULE", "{}"));

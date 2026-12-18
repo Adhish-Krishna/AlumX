@@ -215,8 +215,8 @@ public class ProfileService {
     public void exportCsv(OutputStream outputStream) throws IOException {
         CSVFormat format = CSVFormat.DEFAULT.builder()
                 .setHeader(
-                        "Slug", "LinkedIn URL", "Name", "Latest Company", "Latest Position",
-                        "Education", "PSG CSE", "PSG Year", "Status", "Notes", "Error")
+                        "Name", "Profile Pic", "Latest Company", "Latest Position",
+                        "Education", "PSG CSE", "PSG Year", "LinkedIn URL")
                 .build();
 
         try (OutputStreamWriter writer = new OutputStreamWriter(outputStream, StandardCharsets.UTF_8);
@@ -225,7 +225,8 @@ public class ProfileService {
             int page = 0;
             Page<Alumni> slice;
             do {
-                slice = alumniRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, 100));
+                slice = alumniRepository.findByStatusOrderByCreatedAtDesc(
+                        AlumniStatus.FINISHED, PageRequest.of(page, 100));
                 List<Alumni> rows = slice.getContent();
                 if (rows.isEmpty()) {
                     break;
@@ -235,34 +236,37 @@ public class ProfileService {
                         .findByAlumniUrlInOrderByCreatedAtDesc(slugs)
                         .stream()
                         .collect(Collectors.groupingBy(p -> p.getAlumni().getUrl()));
-                Map<String, List<String>> notesBySlug = new HashMap<>();
-                for (Note note : noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(slugs)) {
-                    notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
-                }
 
                 for (Alumni a : rows) {
                     Position latestPos = resolveLatestPosition(positionsBySlug.getOrDefault(a.getUrl(), List.of()));
                     String latestCompany = latestPos != null ? latestPos.getCompany().getName() : "";
                     String latestTitle = latestPos != null ? latestPos.getPosition() : "";
-                    String joinedNotes = String.join(" | ", notesBySlug.getOrDefault(a.getUrl(), List.of()));
+                    String linkedInUrl = a.getFullLinkedInUrl();
+                    if (!linkedInUrl.endsWith("/")) {
+                        linkedInUrl = linkedInUrl + "/";
+                    }
 
                     printer.printRecord(
-                            CsvSanitizer.sanitizeCell(a.getUrl()),
-                            CsvSanitizer.sanitizeCell(a.getFullLinkedInUrl()),
                             CsvSanitizer.sanitizeCell(a.getName()),
+                            CsvSanitizer.sanitizeCell(allowHttpsOnly(a.getProfilePic())),
                             CsvSanitizer.sanitizeCell(latestCompany),
                             CsvSanitizer.sanitizeCell(latestTitle),
                             CsvSanitizer.sanitizeCell(a.getEducation()),
-                            a.getPsgCse() != null ? a.getPsgCse().toString() : "",
+                            formatPsgCse(a.getPsgCse()),
                             a.getYear() != null ? a.getYear().toString() : "",
-                            a.getStatus().name(),
-                            CsvSanitizer.sanitizeCell(joinedNotes),
-                            CsvSanitizer.sanitizeCell(a.getError()));
+                            CsvSanitizer.sanitizeCell(linkedInUrl));
                 }
                 printer.flush();
                 page++;
             } while (slice.hasNext());
         }
+    }
+
+    private static String formatPsgCse(Boolean psgCse) {
+        if (psgCse == null) {
+            return "";
+        }
+        return Boolean.TRUE.equals(psgCse) ? "Yes" : "No";
     }
 
     private static Position resolveLatestPosition(List<Position> positions) {

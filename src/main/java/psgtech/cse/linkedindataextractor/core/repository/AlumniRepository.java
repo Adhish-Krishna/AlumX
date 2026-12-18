@@ -17,6 +17,8 @@ public interface AlumniRepository extends JpaRepository<Alumni, String> {
 
     Page<Alumni> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
+    Page<Alumni> findByStatusOrderByCreatedAtDesc(AlumniStatus status, Pageable pageable);
+
     List<Alumni> findAllByUrlIn(Collection<String> urls);
 
     List<Alumni> findByStatus(AlumniStatus status);

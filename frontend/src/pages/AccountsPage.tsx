@@ -210,10 +210,10 @@ export function AccountsPage() {
                   <td className="px-4 py-3">
                     {acc.blocked ? (
                       <span
-                        title={acc.blockedReason ?? 'Blocked after 3 consecutive errors'}
+                        title={acc.blockedReason ?? 'Account blocked'}
                         className="inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-400"
                       >
-                        Blocked ({acc.consecutiveErrors} errors)
+                        Blocked{acc.blockedReason ? ` · ${acc.blockedReason}` : ''}
                       </span>
                     ) : (
                       <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400">
@@ -255,7 +255,7 @@ export function AccountsPage() {
         >
           {modalMode === 'edit' && editingAccount?.blocked && (
             <div className="mb-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-300">
-              This account is blocked after {editingAccount.consecutiveErrors} consecutive errors
+              This account is blocked
               {editingAccount.blockedReason ? ` (${editingAccount.blockedReason})` : ''}. Update
               its Cookie or User-Agent to unblock it.
             </div>

@@ -62,7 +62,7 @@ export function NotificationsPage() {
             Notifications
           </h1>
           <p className="mt-1 text-xs text-zinc-500 dark:text-[#A1A1AA]">
-            Account block alerts triggered after 3 consecutive scraping errors.
+            Account block alerts when LinkedIn blocks an account or rejects its session.
           </p>
         </div>
         {unreadCount > 0 && (

@@ -162,19 +162,18 @@ public class LinkedInAccount {
     }
 
     /**
-     * Increments consecutive error count and permanently blocks the account on the 3rd error.
+     * Permanently blocks the account until credentials are updated.
      *
-     * @return true if this error transitioned the account into the blocked state
+     * @return true if this call transitioned the account into the blocked state
      */
-    public boolean recordConsecutiveError(String reason, Instant now) {
-        this.consecutiveErrors += 1;
-        if (this.consecutiveErrors >= 3 && !this.blocked) {
-            this.blocked = true;
-            this.blockedAt = now;
-            this.blockedReason = reason;
-            return true;
+    public boolean blockImmediately(String reason, Instant now) {
+        if (this.blocked) {
+            return false;
         }
-        return false;
+        this.blocked = true;
+        this.blockedAt = now;
+        this.blockedReason = reason;
+        return true;
     }
 
     public void resetErrorsAndUnblock() {
