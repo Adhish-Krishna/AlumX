@@ -245,7 +245,7 @@ export function RoutingPage() {
                     <span
                       className={
                         idx === 0
-                          ? 'min-w-[92px] text-[11px] font-semibold text-blue-600 dark:text-blue-400'
+                          ? 'min-w-[92px] text-[11px] font-semibold text-lime-700 dark:text-lime-400'
                           : 'min-w-[92px] text-[11px] font-medium text-zinc-500 dark:text-[#A1A1AA]'
                       }
                     >
@@ -305,7 +305,7 @@ export function RoutingPage() {
             onChange={(e) => addAccount(e.target.value)}
             disabled={loading || saving || availableAccounts.length === 0}
             aria-label="Add account to chain"
-            className="h-9 w-full rounded-md border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-700 focus:border-blue-600 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#A1A1AA]"
+            className="h-9 w-full rounded-md border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-700 focus:border-lime-500 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#A1A1AA] dark:focus:border-lime-400"
           >
             <option value="">
               {availableAccounts.length === 0

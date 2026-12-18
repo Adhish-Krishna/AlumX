@@ -336,7 +336,7 @@ export function AccountsPage() {
                   value={interval}
                   onChange={(e) => setInterval(e.target.value as RateLimitInterval)}
                   disabled={submitting}
-                  className="h-9 w-full rounded-md border border-zinc-200 bg-zinc-50 px-2.5 text-sm text-zinc-950 focus:border-blue-600 focus:outline-none dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#FAFAFA]"
+                  className="h-9 w-full rounded-md border border-zinc-200 bg-zinc-50 px-2.5 text-sm text-zinc-950 focus:border-lime-500 focus:outline-none dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#FAFAFA] dark:focus:border-lime-400"
                 >
                   {INTERVALS.map((iv) => (
                     <option key={iv} value={iv}>

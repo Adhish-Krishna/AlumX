@@ -14,6 +14,8 @@ import {
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { notificationsApi } from '@/api/endpoints'
+import { BrandLogo } from '@/components/ui/BrandLogo'
+import { BrandWordmark } from '@/components/ui/BrandWordmark'
 import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/context/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
@@ -25,7 +27,6 @@ const navItems = [
   { to: '/accounts', label: 'Accounts', icon: UserCheck },
   { to: '/routing', label: 'Fallback Routing', icon: GitBranch },
   { to: '/notifications', label: 'Notifications', icon: Bell },
-  { to: '/settings', label: 'Settings', icon: Settings },
 ]
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -58,19 +59,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     navigate('/login', { replace: true })
   }
 
+  const handleNavigation = (route: string) => {
+    navigate(route);
+  }
+
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between bg-zinc-100 px-3 py-4 dark:bg-[#111113]">
       <div>
         <div className="mb-3 flex items-center justify-between border-b border-zinc-200 px-2.5 pb-3.5 dark:border-[#27272A]">
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-              ProfileExtractor
-            </div>
-            {username && (
-              <div className="truncate text-[11px] text-zinc-500 dark:text-[#71717A]">
-                {username}
-              </div>
-            )}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <BrandLogo className="h-8 w-8 shrink-0" />
+            <BrandWordmark className="h-8 w-auto" />
           </div>
           <button
             type="button"
@@ -90,9 +89,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => setMobileOpen(false)}
               className={({ isActive }) =>
                 cn(
-                  'flex items-center gap-2.5 rounded-md border-l-2 px-2.5 py-2 text-xs font-medium transition-colors',
+                  'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition-colors',
                   isActive
-                    ? 'border-blue-600 bg-white text-zinc-950 dark:border-blue-600 dark:bg-[#18181B] dark:text-[#FAFAFA]'
+                    ? ' bg-white text-zinc-950 dark:bg-[#18181B] dark:text-[#FAFAFA]'
                     : 'border-transparent text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-950 dark:text-[#A1A1AA] dark:hover:bg-[#18181B]/70 dark:hover:text-[#FAFAFA]',
                 )
               }
@@ -121,6 +120,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Toggle dark mode"
           />
         </div>
+        <button
+          type="button"
+          onClick={()=>handleNavigation('/settings')}
+          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 dark:text-[#A1A1AA] dark:hover:bg-[#18181B] dark:hover:text-[#FAFAFA] cursor-pointer"
+        >
+          <Settings className="h-4 w-4 shrink-0" />
+          <span>Settings</span>
+        </button>
         <button
           type="button"
           onClick={handleLogout}
@@ -162,7 +169,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <Menu className="h-4 w-4" />
           </button>
-          <span className="text-sm font-semibold">ProfileExtractor</span>
+          <div className="flex items-center gap-2">
+            <BrandLogo className="h-6 w-6 shrink-0" />
+            <BrandWordmark className="h-6 w-auto" />
+          </div>
           <div className="w-7" />
         </header>
 

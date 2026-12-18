@@ -42,7 +42,7 @@ export function Pill({
   className,
 }: {
   children: ReactNode
-  variant?: 'neutral' | 'amber' | 'blue'
+  variant?: 'neutral' | 'amber' | 'blue' | 'lime'
   className?: string
 }) {
   const styles = {
@@ -52,6 +52,8 @@ export function Pill({
       'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/25',
     blue:
       'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/25',
+    lime:
+      'bg-lime-400/15 text-lime-800 border-lime-500/30 dark:bg-lime-400/10 dark:text-lime-300 dark:border-lime-400/25',
   }
   return (
     <span

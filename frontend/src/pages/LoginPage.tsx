@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/client'
 import { authApi } from '@/api/endpoints'
+import { AuthSplitLayout } from '@/components/layout/AuthSplitLayout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useAuth } from '@/context/AuthContext'
@@ -45,14 +46,13 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 dark:bg-[#09090B]">
-      <div className="w-full max-w-[380px] rounded-xl border border-zinc-200 bg-white p-6 dark:border-[#27272A] dark:bg-[#111113]">
-        <h1 className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-          LinkedInProfileExtractor
-        </h1>
-        <p className="mt-1 text-xs text-zinc-500 dark:text-[#A1A1AA]">
-          Sign in to admin console
-        </p>
+    <AuthSplitLayout>
+      <h1 className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+        Sign In
+      </h1>
+      <p className="mt-1 text-xs text-zinc-500 dark:text-[#A1A1AA]">
+        Enter your admin credentials to continue
+      </p>
 
         {error && (
           <div
@@ -109,13 +109,12 @@ export function LoginPage() {
           </Button>
         </form>
 
-        <div className="mt-4 border-t border-zinc-200 pt-3 text-center text-xs text-zinc-500 dark:border-[#27272A] dark:text-[#71717A]">
+        <div className="mt-5 border-t border-zinc-200 pt-3.5 text-center text-xs text-zinc-500 dark:border-[#27272A] dark:text-[#71717A]">
           First-time deployment?{' '}
-          <Link to="/setup" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+          <Link to="/setup" className="font-medium text-lime-700 hover:underline dark:text-lime-400">
             Create admin account
           </Link>
         </div>
-      </div>
-    </div>
+    </AuthSplitLayout>
   )
 }

@@ -233,7 +233,7 @@ export function IngestPage() {
                 </Button>
               </div>
 
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-7 text-center hover:border-blue-600 dark:border-[#3F3F46] dark:bg-[#18181B]">
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-4 py-7 text-center hover:border-lime-500 dark:border-[#3F3F46] dark:bg-[#18181B] dark:hover:border-lime-400">
                 <Upload className="mb-2 h-5 w-5 text-zinc-400" />
                 <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200">
                   {csvFile ? csvFile.name : 'Choose a .csv file'}

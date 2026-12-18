@@ -105,7 +105,7 @@ export function NotificationsPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     {!n.read && (
                       <span
-                        className="h-2 w-2 rounded-full bg-blue-600"
+                        className="h-2 w-2 rounded-full bg-lime-500 dark:bg-lime-400"
                         aria-label="Unread"
                       />
                     )}

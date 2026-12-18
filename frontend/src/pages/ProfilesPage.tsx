@@ -1,4 +1,4 @@
-import { Download, ExternalLink, Plus, RefreshCw, Search } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Plus, RefreshCw, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/client'
@@ -23,6 +23,24 @@ const STATUS_TABS: { value: StatusFilter; label: string }[] = [
   { value: 'FINISHED', label: 'Finished' },
   { value: 'FAILED', label: 'Failed' },
 ]
+
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const
+
+function getPageNumbers(current: number, total: number): (number | 'ellipsis')[] {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1)
+  }
+  const pages: (number | 'ellipsis')[] = [1]
+  if (current > 3) pages.push('ellipsis')
+  const start = Math.max(2, current - 1)
+  const end = Math.min(total - 1, current + 1)
+  for (let p = start; p <= end; p += 1) {
+    pages.push(p)
+  }
+  if (current < total - 2) pages.push('ellipsis')
+  pages.push(total)
+  return pages
+}
 
 function initialsFor(name: string | null, slug: string): string {
   const source = (name || slug).trim()
@@ -49,12 +67,21 @@ export function ProfilesPage() {
   const [bulkRetrying, setBulkRetrying] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [activeProfile, setActiveProfile] = useState<DetailedProfileResponse | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(25)
 
   const loadProfiles = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const publicList = await profilesApi.listPublic(100, 0)
+      const publicList = []
+      let apiPage = 0
+      while (true) {
+        const pageItems = await profilesApi.listPublic(100, apiPage)
+        publicList.push(...pageItems)
+        if (pageItems.length < 100) break
+        apiPage += 1
+      }
       const slugs = publicList
         .map((p) => extractSlugFromProfileUrl(p['LinkedIn URL']))
         .filter((s): s is string => s !== null)
@@ -125,6 +152,19 @@ export function ProfilesPage() {
     () => filteredProfiles.filter((p) => p.status === 'FAILED'),
     [filteredProfiles],
   )
+
+  const totalItems = filteredProfiles.length
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
+  const safePage = Math.min(page, totalPages)
+
+  const paginatedProfiles = useMemo(() => {
+    const start = (safePage - 1) * pageSize
+    return filteredProfiles.slice(start, start + pageSize)
+  }, [filteredProfiles, safePage, pageSize])
+
+  const startItem = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1
+  const endItem = Math.min(safePage * pageSize, totalItems)
+  const pageNumbers = useMemo(() => getPageNumbers(safePage, totalPages), [safePage, totalPages])
 
   const toggleSelect = (slug: string, checked: boolean) => {
     setSelectedSlugs((prev) => {
@@ -212,7 +252,13 @@ export function ProfilesPage() {
         </div>
       </div>
 
-      <Tabs value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
+      <Tabs
+        value={statusFilter}
+        onValueChange={(v) => {
+          setStatusFilter(v as StatusFilter)
+          setPage(1)
+        }}
+      >
         <TabsList className="mb-4">
           {STATUS_TABS.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>
@@ -236,7 +282,10 @@ export function ProfilesPage() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
           <Input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value)
+              setPage(1)
+            }}
             placeholder="Search name, slug, or company..."
             className="h-8 pl-8 text-xs"
           />
@@ -258,29 +307,29 @@ export function ProfilesPage() {
       )}
 
       <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]">
-        <table className="w-full border-collapse text-left">
+        <table className="w-full min-w-[1040px] border-collapse text-left">
           <thead>
             <tr className="border-b border-zinc-200 dark:border-[#27272A]">
               <th className="w-10 px-4 py-2.5" />
-              <th className="px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
+              <th className="min-w-[230px] px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Alumni
               </th>
-              <th className="px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
+              <th className="min-w-[200px] px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Latest Role
               </th>
-              <th className="px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
+              <th className="min-w-[140px] whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 PSG CSE
               </th>
-              <th className="px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
+              <th className="whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Status
               </th>
-              <th className="px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
+              <th className="min-w-[140px] px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Error
               </th>
-              <th className="px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
+              <th className="whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Scheduled / Updated (IST)
               </th>
-              <th className="px-4 py-2.5 text-right text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
+              <th className="sticky right-0 z-10 w-24 border-l border-zinc-200 bg-white px-4 py-2.5 text-right text-[11px] font-medium text-zinc-500 dark:border-[#27272A] dark:bg-[#111113] dark:text-[#71717A]">
                 Actions
               </th>
             </tr>
@@ -319,7 +368,7 @@ export function ProfilesPage() {
                 </td>
               </tr>
             ) : (
-              filteredProfiles.map((profile) => {
+              paginatedProfiles.map((profile) => {
                 const latest = profile.positions.find((p) => p.latest) ?? profile.positions[0]
                 const safePic = allowHttpsUrl(profile.profilePic)
                 const isFailed = profile.status === 'FAILED'
@@ -329,7 +378,7 @@ export function ProfilesPage() {
                   <tr
                     key={profile.slug}
                     onClick={() => setActiveProfile(profile)}
-                    className="cursor-pointer border-b border-zinc-200 last:border-b-0 hover:bg-zinc-50 dark:border-[#27272A] dark:hover:bg-[#18181B]/70"
+                    className="group cursor-pointer border-b border-zinc-200 last:border-b-0 hover:bg-zinc-50 dark:border-[#27272A] dark:hover:bg-[#18181B]"
                   >
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <Checkbox
@@ -362,7 +411,7 @@ export function ProfilesPage() {
                             target="_blank"
                             rel="noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 font-mono text-[11px] text-blue-600 hover:underline dark:text-blue-400"
+                            className="inline-flex items-center gap-1 font-mono text-[11px] text-lime-700 hover:underline dark:text-lime-400"
                           >
                             @{profile.slug}
                             <ExternalLink className="h-2.5 w-2.5" />
@@ -386,9 +435,9 @@ export function ProfilesPage() {
                       )}
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="min-w-[140px] whitespace-nowrap px-4 py-3">
                       {profile.psgCse ? (
-                        <Pill variant="blue" className="tabular-nums">
+                        <Pill variant="lime" className="whitespace-nowrap tabular-nums">
                           PSG CSE{profile.year ? ` · '${String(profile.year).slice(-2)}` : ''}
                         </Pill>
                       ) : (
@@ -396,7 +445,7 @@ export function ProfilesPage() {
                       )}
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="whitespace-nowrap px-4 py-3">
                       <StatusBadge status={profile.status} />
                     </td>
 
@@ -414,13 +463,16 @@ export function ProfilesPage() {
                     </td>
 
                     <td
-                      className="px-4 py-3 text-xs text-zinc-500 tabular-nums dark:text-[#A1A1AA]"
+                      className="whitespace-nowrap px-4 py-3 text-xs text-zinc-500 tabular-nums dark:text-[#A1A1AA]"
                       title={timeIso}
                     >
                       {formatIst(timeIso)}
                     </td>
 
-                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                    <td
+                      className="sticky right-0 z-10 border-l border-zinc-200 bg-white px-4 py-3 text-right group-hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#111113] dark:group-hover:bg-[#18181B]"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {isFailed ? (
                         <Button
                           variant="outline"
@@ -441,6 +493,85 @@ export function ProfilesPage() {
           </tbody>
         </table>
       </div>
+
+      {!loading && totalItems > 0 && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500 dark:text-[#A1A1AA]">
+          <div className="flex items-center gap-3">
+            <span className="tabular-nums">
+              Showing <span className="font-medium text-zinc-900 dark:text-[#FAFAFA]">{startItem}</span>–
+              <span className="font-medium text-zinc-900 dark:text-[#FAFAFA]">{endItem}</span> of{' '}
+              <span className="font-medium text-zinc-900 dark:text-[#FAFAFA]">{totalItems}</span>
+            </span>
+            <label className="flex items-center gap-1.5">
+              <span>Rows</span>
+              <select
+                aria-label="Rows per page"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value))
+                  setPage(1)
+                }}
+                className="h-7 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900 outline-none focus:border-lime-500 dark:border-[#27272A] dark:bg-[#111113] dark:text-[#FAFAFA] dark:focus:border-lime-400"
+              >
+                {PAGE_SIZE_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={safePage <= 1}
+              aria-label="Previous page"
+              className="h-7 px-2"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Prev
+            </Button>
+
+            {pageNumbers.map((item, idx) =>
+              item === 'ellipsis' ? (
+                <span key={`ellipsis-${idx}`} className="px-1.5 text-zinc-400 dark:text-[#71717A]">
+                  …
+                </span>
+              ) : (
+                <Button
+                  key={item}
+                  type="button"
+                  variant={item === safePage ? 'primary' : 'outline'}
+                  size="sm"
+                  onClick={() => setPage(item)}
+                  aria-label={`Page ${item}`}
+                  aria-current={item === safePage ? 'page' : undefined}
+                  className="h-7 min-w-7 px-2 tabular-nums"
+                >
+                  {item}
+                </Button>
+              ),
+            )}
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              disabled={safePage >= totalPages}
+              aria-label="Next page"
+              className="h-7 px-2"
+            >
+              Next
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+      )}
 
       {selectedSlugs.size > 0 && (
         <div className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 dark:border-[#3F3F46] dark:bg-[#1F1F23]">

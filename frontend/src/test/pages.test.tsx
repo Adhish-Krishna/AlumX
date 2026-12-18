@@ -221,4 +221,60 @@ describe('Frontend pages', () => {
       expect(markReadSpy).toHaveBeenCalledWith('notif-1')
     })
   })
+
+  it('paginates ProfilesPage rows and switches pages', async () => {
+    const publicRows = Array.from({ length: 12 }, (_, idx) => {
+      const num = String(idx + 1).padStart(2, '0')
+      return {
+        Name: `Alumni ${num}`,
+        'Profile Pic': null,
+        'Latest Company': null,
+        'Latest Position': null,
+        Education: null,
+        'PSG CSE': null,
+        'PSG Year': null,
+        'LinkedIn URL': `https://www.linkedin.com/in/alumni-${num}`,
+        notes: [],
+      }
+    })
+    vi.spyOn(profilesApi, 'listPublic').mockResolvedValue(publicRows)
+    vi.spyOn(profilesApi, 'getDetailed').mockImplementation(async (slug) => {
+      const num = Number(slug.replace('alumni-', ''))
+      const minute = String(num).padStart(2, '0')
+      return {
+        slug,
+        linkedInUrl: `https://www.linkedin.com/in/${slug}`,
+        name: `Alumni ${String(num).padStart(2, '0')}`,
+        profilePic: null,
+        education: null,
+        year: null,
+        psgCse: null,
+        status: 'FINISHED',
+        scheduled: null,
+        error: null,
+        positions: [],
+        notes: [],
+        createdAt: `2026-12-18T06:${minute}:00Z`,
+        updatedAt: `2026-12-18T06:${minute}:00Z`,
+      }
+    })
+
+    render(
+      <MemoryRouter>
+        <ProfilesPage />
+      </MemoryRouter>,
+    )
+
+    await screen.findByText('@alumni-01')
+    expect(screen.getByText('@alumni-12')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Rows per page'), { target: { value: '10' } })
+    expect(screen.getByText('@alumni-10')).toBeInTheDocument()
+    expect(screen.queryByText('@alumni-11')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(screen.getByText('@alumni-11')).toBeInTheDocument()
+    expect(screen.getByText('@alumni-12')).toBeInTheDocument()
+    expect(screen.queryByText('@alumni-01')).not.toBeInTheDocument()
+  })
 })
