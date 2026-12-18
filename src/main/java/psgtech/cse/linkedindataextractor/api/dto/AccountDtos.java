@@ -71,6 +71,10 @@ public final class AccountDtos {
             String name,
             Integer rateLimit,
             RateLimitInterval interval,
+            boolean blocked,
+            int consecutiveErrors,
+            Instant blockedAt,
+            String blockedReason,
             Instant createdAt,
             Instant updatedAt) {
     }

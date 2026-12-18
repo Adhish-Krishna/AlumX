@@ -8,7 +8,6 @@ import static org.mockito.Mockito.when;
 
 import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -25,11 +24,14 @@ import psgtech.cse.linkedindataextractor.core.domain.Alumni;
 import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
 import psgtech.cse.linkedindataextractor.core.domain.FallbackChain;
 import psgtech.cse.linkedindataextractor.core.domain.LinkedInAccount;
+import psgtech.cse.linkedindataextractor.core.domain.Notification;
 import psgtech.cse.linkedindataextractor.core.domain.OutboxStatus;
 import psgtech.cse.linkedindataextractor.core.domain.RateLimitInterval;
 import psgtech.cse.linkedindataextractor.core.domain.Routing;
 import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
 import psgtech.cse.linkedindataextractor.core.repository.FallbackChainRepository;
+import psgtech.cse.linkedindataextractor.core.repository.LinkedInAccountRepository;
+import psgtech.cse.linkedindataextractor.core.repository.NotificationRepository;
 import psgtech.cse.linkedindataextractor.core.repository.OutboxEventRepository;
 import psgtech.cse.linkedindataextractor.core.repository.RoutingRepository;
 import psgtech.cse.linkedindataextractor.core.security.AesGcmCryptoService;
@@ -48,6 +50,8 @@ class LinkedInProcessorServiceTest {
 
     @Mock private RoutingRepository routingRepository;
     @Mock private FallbackChainRepository fallbackChainRepository;
+    @Mock private LinkedInAccountRepository accountRepository;
+    @Mock private NotificationRepository notificationRepository;
     @Mock private AlumniRepository alumniRepository;
     @Mock private OutboxEventRepository outboxEventRepository;
     @Mock private AesGcmCryptoService cryptoService;
@@ -62,7 +66,8 @@ class LinkedInProcessorServiceTest {
     @BeforeEach
     void setUp() {
         service = new LinkedInProcessorService(
-                routingRepository, fallbackChainRepository, alumniRepository, outboxEventRepository,
+                routingRepository, fallbackChainRepository, accountRepository, notificationRepository,
+                alumniRepository, outboxEventRepository,
                 cryptoService, rateLimitService, settingsCacheService, profileFetcher,
                 redis, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
@@ -97,7 +102,8 @@ class LinkedInProcessorServiceTest {
         ProcessOutcome outcome = service.processJob("ada");
 
         assertThat(outcome).isEqualTo(ProcessOutcome.SUCCEEDED);
-        verify(rateLimitService).markBlocked(acc1.getId(), Duration.ofMinutes(5));
+        assertThat(acc1.getConsecutiveErrors()).isEqualTo(1);
+        assertThat(acc1.isBlocked()).isFalse();
         verify(streamOps).add(any());
     }
 
@@ -151,5 +157,72 @@ class LinkedInProcessorServiceTest {
         assertThat(outcome).isEqualTo(ProcessOutcome.FAILED);
         assertThat(alumni.getStatus()).isEqualTo(AlumniStatus.FAILED);
         assertThat(alumni.getError()).isEqualTo("RATE_LIMIT_EXHAUSTED");
+    }
+
+    @Test
+    void recordsActualProcessorErrorWhenRescheduledForRetry() {
+        Routing routing = new Routing("default");
+        LinkedInAccount acc1 = new LinkedInAccount(UUID.randomUUID(), "acc1", "c1", "u1", 30, RateLimitInterval.DAY);
+        Alumni alumni = new Alumni("ada", AlumniStatus.PROCESSING, null);
+        Instant istReset = Instant.parse("2026-11-14T18:30:00Z");
+
+        when(routingRepository.findAll()).thenReturn(List.of(routing));
+        when(fallbackChainRepository.findByRoutingIdOrderByPositionAsc(routing.getId()))
+                .thenReturn(List.of(new FallbackChain(acc1, routing, 0)));
+        when(rateLimitService.isAccountBlocked(acc1.getId())).thenReturn(false);
+        when(rateLimitService.tryConsume(acc1.getId(), 30, RateLimitInterval.DAY)).thenReturn(true);
+        when(cryptoService.decrypt("c1", "linked_in_accounts:" + acc1.getId() + ":cookie"))
+                .thenReturn("li_at=1; JSESSIONID=\"ajax:1\"");
+        when(cryptoService.decrypt("u1", "linked_in_accounts:" + acc1.getId() + ":user_agent")).thenReturn("UA1");
+        when(profileFetcher.fetch(eq("ada"), any())).thenThrow(new LinkedInBlockedException("999"));
+
+        when(alumniRepository.findById("ada")).thenReturn(Optional.of(alumni));
+        when(settingsCacheService.getMaxProfileRetries()).thenReturn(1);
+        when(settingsCacheService.getInterRequestIntervalSeconds()).thenReturn(30);
+        when(rateLimitService.nextResetTime(RateLimitInterval.DAY)).thenReturn(istReset);
+        when(alumniRepository.findMaxScheduledByStatus(AlumniStatus.SCHEDULED))
+                .thenReturn(Optional.of(istReset));
+        when(outboxEventRepository.existsByAggregateIdAndStatus("ada", OutboxStatus.PENDING)).thenReturn(false);
+
+        ProcessOutcome outcome = service.processJob("ada");
+
+        assertThat(outcome).isEqualTo(ProcessOutcome.RESCHEDULED);
+        assertThat(alumni.getStatus()).isEqualTo(AlumniStatus.SCHEDULED);
+        assertThat(alumni.getError()).isEqualTo("LINKEDIN_BLOCKED_999");
+    }
+
+    @Test
+    void blocksAccountAndCreatesNotificationAfterThreeConsecutiveErrors() {
+        Routing routing = new Routing("default");
+        LinkedInAccount acc1 = new LinkedInAccount(UUID.randomUUID(), "acc1", "c1", "u1", 30, RateLimitInterval.DAY);
+        acc1.setConsecutiveErrors(2);
+        Alumni alumni = new Alumni("ada", AlumniStatus.PROCESSING, null);
+        Instant istReset = Instant.parse("2026-11-14T18:30:00Z");
+
+        when(routingRepository.findAll()).thenReturn(List.of(routing));
+        when(fallbackChainRepository.findByRoutingIdOrderByPositionAsc(routing.getId()))
+                .thenReturn(List.of(new FallbackChain(acc1, routing, 0)));
+        when(rateLimitService.isAccountBlocked(acc1.getId())).thenReturn(false);
+        when(rateLimitService.tryConsume(acc1.getId(), 30, RateLimitInterval.DAY)).thenReturn(true);
+        when(cryptoService.decrypt("c1", "linked_in_accounts:" + acc1.getId() + ":cookie"))
+                .thenReturn("li_at=1; JSESSIONID=\"ajax:1\"");
+        when(cryptoService.decrypt("u1", "linked_in_accounts:" + acc1.getId() + ":user_agent")).thenReturn("UA1");
+        when(profileFetcher.fetch(eq("ada"), any())).thenThrow(new LinkedInBlockedException("999"));
+
+        when(alumniRepository.findById("ada")).thenReturn(Optional.of(alumni));
+        when(settingsCacheService.getMaxProfileRetries()).thenReturn(1);
+        when(settingsCacheService.getInterRequestIntervalSeconds()).thenReturn(30);
+        when(rateLimitService.nextResetTime(RateLimitInterval.DAY)).thenReturn(istReset);
+        when(alumniRepository.findMaxScheduledByStatus(AlumniStatus.SCHEDULED))
+                .thenReturn(Optional.of(istReset));
+        when(outboxEventRepository.existsByAggregateIdAndStatus("ada", OutboxStatus.PENDING)).thenReturn(false);
+
+        ProcessOutcome outcome = service.processJob("ada");
+
+        assertThat(outcome).isEqualTo(ProcessOutcome.RESCHEDULED);
+        assertThat(acc1.isBlocked()).isTrue();
+        assertThat(acc1.getConsecutiveErrors()).isEqualTo(3);
+        assertThat(acc1.getBlockedReason()).isEqualTo("LINKEDIN_BLOCKED_999");
+        verify(notificationRepository).save(any(Notification.class));
     }
 }

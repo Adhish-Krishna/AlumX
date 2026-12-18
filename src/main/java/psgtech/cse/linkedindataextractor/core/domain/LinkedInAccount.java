@@ -34,6 +34,18 @@ public class LinkedInAccount {
     @Column(name = "interval", nullable = false, length = 16)
     private RateLimitInterval interval;
 
+    @Column(name = "consecutive_errors", nullable = false)
+    private int consecutiveErrors = 0;
+
+    @Column(name = "blocked", nullable = false)
+    private boolean blocked = false;
+
+    @Column(name = "blocked_at")
+    private Instant blockedAt;
+
+    @Column(name = "blocked_reason", length = 255)
+    private String blockedReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -115,5 +127,60 @@ public class LinkedInAccount {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public int getConsecutiveErrors() {
+        return consecutiveErrors;
+    }
+
+    public void setConsecutiveErrors(int consecutiveErrors) {
+        this.consecutiveErrors = consecutiveErrors;
+    }
+
+    public boolean isBlocked() {
+        return blocked;
+    }
+
+    public void setBlocked(boolean blocked) {
+        this.blocked = blocked;
+    }
+
+    public Instant getBlockedAt() {
+        return blockedAt;
+    }
+
+    public void setBlockedAt(Instant blockedAt) {
+        this.blockedAt = blockedAt;
+    }
+
+    public String getBlockedReason() {
+        return blockedReason;
+    }
+
+    public void setBlockedReason(String blockedReason) {
+        this.blockedReason = blockedReason;
+    }
+
+    /**
+     * Increments consecutive error count and permanently blocks the account on the 3rd error.
+     *
+     * @return true if this error transitioned the account into the blocked state
+     */
+    public boolean recordConsecutiveError(String reason, Instant now) {
+        this.consecutiveErrors += 1;
+        if (this.consecutiveErrors >= 3 && !this.blocked) {
+            this.blocked = true;
+            this.blockedAt = now;
+            this.blockedReason = reason;
+            return true;
+        }
+        return false;
+    }
+
+    public void resetErrorsAndUnblock() {
+        this.consecutiveErrors = 0;
+        this.blocked = false;
+        this.blockedAt = null;
+        this.blockedReason = null;
     }
 }

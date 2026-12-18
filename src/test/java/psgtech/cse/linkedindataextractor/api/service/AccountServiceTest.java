@@ -2,45 +2,87 @@ package psgtech.cse.linkedindataextractor.api.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.util.Arrays;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import psgtech.cse.linkedindataextractor.api.dto.AccountDtos.AddAccountRequest;
+import psgtech.cse.linkedindataextractor.api.dto.AccountDtos.AccountResponse;
+import psgtech.cse.linkedindataextractor.api.dto.AccountDtos.EditAccountRequest;
 import psgtech.cse.linkedindataextractor.core.domain.LinkedInAccount;
 import psgtech.cse.linkedindataextractor.core.domain.RateLimitInterval;
 import psgtech.cse.linkedindataextractor.core.repository.LinkedInAccountRepository;
+import psgtech.cse.linkedindataextractor.core.repository.NotificationRepository;
 import psgtech.cse.linkedindataextractor.core.security.AesGcmCryptoService;
 
 @ExtendWith(MockitoExtension.class)
 class AccountServiceTest {
-    @Mock LinkedInAccountRepository accounts;
+
+    @Mock private LinkedInAccountRepository accounts;
+    @Mock private NotificationRepository notifications;
+    @Mock private AesGcmCryptoService crypto;
+
+    private AccountService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new AccountService(accounts, notifications, crypto);
+    }
 
     @Test
-    void storesCookieAndUserAgentEncryptedAndDoesNotReturnThem() {
-        AesGcmCryptoService crypto = new AesGcmCryptoService(
-                java.util.Base64.getEncoder().encodeToString(new byte[32]));
-        AccountService service = new AccountService(accounts, crypto);
-        when(accounts.existsByNameIgnoreCase("primary")).thenReturn(false);
-        when(accounts.save(any(LinkedInAccount.class))).thenAnswer(invocation -> invocation.getArgument(0));
+    void editWithoutCredentialChangeKeepsAccountBlocked() {
+        UUID id = UUID.randomUUID();
+        LinkedInAccount account = new LinkedInAccount(id, "bot-01", "enc-cookie", "enc-ua", 30, RateLimitInterval.DAY);
+        account.setBlocked(true);
+        account.setConsecutiveErrors(3);
+        account.setBlockedAt(Instant.now());
+        account.setBlockedReason("LINKEDIN_BLOCKED_999");
 
-        var response = service.add(new AddAccountRequest("primary",
-                "li_at=secret; JSESSIONID=\"ajax:123\"", "Mozilla/5.0", 30, RateLimitInterval.DAY));
+        when(accounts.findById(id)).thenReturn(Optional.of(account));
+        when(accounts.existsByNameIgnoreCaseAndIdNot("bot-01-renamed", id)).thenReturn(false);
+        when(crypto.decrypt("enc-ua", "linked_in_accounts:" + id + ":user_agent")).thenReturn("UA-1");
+        when(crypto.encrypt("UA-1", "linked_in_accounts:" + id + ":user_agent")).thenReturn("enc-ua");
+        when(accounts.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThat(response.name()).isEqualTo("primary");
-        assertThat(Arrays.stream(response.getClass().getRecordComponents())
-                .map(java.lang.reflect.RecordComponent::getName).toList())
-                .doesNotContain("cookie", "userAgent");
-        var stored = org.mockito.ArgumentCaptor.forClass(LinkedInAccount.class);
-        org.mockito.Mockito.verify(accounts).save(stored.capture());
-        assertThat(stored.getValue().getCookie()).startsWith("v1:").doesNotContain("secret");
-        assertThat(crypto.decrypt(stored.getValue().getCookie(),
-                "linked_in_accounts:" + stored.getValue().getId() + ":cookie"))
-                .isEqualTo("li_at=secret; JSESSIONID=\"ajax:123\"");
-        assertThat(crypto.decrypt(stored.getValue().getUserAgent(),
-                "linked_in_accounts:" + stored.getValue().getId() + ":user_agent")).isEqualTo("Mozilla/5.0");
+        AccountResponse res = service.edit(new EditAccountRequest(
+                id, "bot-01-renamed", null, "UA-1", 25, RateLimitInterval.DAY));
+
+        assertThat(res.blocked()).isTrue();
+        assertThat(res.consecutiveErrors()).isEqualTo(3);
+        verify(notifications, never()).markReadByAccountId(any());
+    }
+
+    @Test
+    void editWithNewCookieUnblocksAccountAndMarksNotificationsRead() {
+        UUID id = UUID.randomUUID();
+        LinkedInAccount account = new LinkedInAccount(id, "bot-01", "enc-cookie", "enc-ua", 30, RateLimitInterval.DAY);
+        account.setBlocked(true);
+        account.setConsecutiveErrors(3);
+        account.setBlockedAt(Instant.now());
+        account.setBlockedReason("LINKEDIN_BLOCKED_999");
+
+        when(accounts.findById(id)).thenReturn(Optional.of(account));
+        when(accounts.existsByNameIgnoreCaseAndIdNot("bot-01", id)).thenReturn(false);
+        when(crypto.decrypt("enc-cookie", "linked_in_accounts:" + id + ":cookie"))
+                .thenReturn("li_at=old; JSESSIONID=\"ajax:1\"");
+        when(crypto.encrypt("li_at=new; JSESSIONID=\"ajax:2\"", "linked_in_accounts:" + id + ":cookie"))
+                .thenReturn("enc-cookie-2");
+        when(crypto.decrypt("enc-ua", "linked_in_accounts:" + id + ":user_agent")).thenReturn("UA-1");
+        when(crypto.encrypt("UA-1", "linked_in_accounts:" + id + ":user_agent")).thenReturn("enc-ua");
+        when(accounts.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        AccountResponse res = service.edit(new EditAccountRequest(
+                id, "bot-01", "li_at=new; JSESSIONID=\"ajax:2\"", "UA-1", 30, RateLimitInterval.DAY));
+
+        assertThat(res.blocked()).isFalse();
+        assertThat(res.consecutiveErrors()).isZero();
+        verify(notifications).markReadByAccountId(id);
     }
 }

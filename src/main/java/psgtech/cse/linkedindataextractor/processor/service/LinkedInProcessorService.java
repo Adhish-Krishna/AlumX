@@ -3,7 +3,6 @@ package psgtech.cse.linkedindataextractor.processor.service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,11 +17,14 @@ import psgtech.cse.linkedindataextractor.core.domain.Alumni;
 import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
 import psgtech.cse.linkedindataextractor.core.domain.FallbackChain;
 import psgtech.cse.linkedindataextractor.core.domain.LinkedInAccount;
+import psgtech.cse.linkedindataextractor.core.domain.Notification;
 import psgtech.cse.linkedindataextractor.core.domain.OutboxEvent;
 import psgtech.cse.linkedindataextractor.core.domain.OutboxStatus;
 import psgtech.cse.linkedindataextractor.core.domain.Routing;
 import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
 import psgtech.cse.linkedindataextractor.core.repository.FallbackChainRepository;
+import psgtech.cse.linkedindataextractor.core.repository.LinkedInAccountRepository;
+import psgtech.cse.linkedindataextractor.core.repository.NotificationRepository;
 import psgtech.cse.linkedindataextractor.core.repository.OutboxEventRepository;
 import psgtech.cse.linkedindataextractor.core.repository.RoutingRepository;
 import psgtech.cse.linkedindataextractor.core.security.AesGcmCryptoService;
@@ -46,12 +48,10 @@ import psgtech.cse.linkedindataextractor.worker.service.ScrapeResultConsumer;
 @Service
 public class LinkedInProcessorService {
 
-    private static final Duration RATE_LIMIT_COOLDOWN = Duration.ofMinutes(1);
-    private static final Duration BLOCKED_999_COOLDOWN = Duration.ofMinutes(5);
-    private static final Duration SESSION_REJECTED_COOLDOWN = Duration.ofHours(1);
-
     private final RoutingRepository routingRepository;
     private final FallbackChainRepository fallbackChainRepository;
+    private final LinkedInAccountRepository accountRepository;
+    private final NotificationRepository notificationRepository;
     private final AlumniRepository alumniRepository;
     private final OutboxEventRepository outboxEventRepository;
     private final AesGcmCryptoService cryptoService;
@@ -65,6 +65,8 @@ public class LinkedInProcessorService {
     public LinkedInProcessorService(
             RoutingRepository routingRepository,
             FallbackChainRepository fallbackChainRepository,
+            LinkedInAccountRepository accountRepository,
+            NotificationRepository notificationRepository,
             AlumniRepository alumniRepository,
             OutboxEventRepository outboxEventRepository,
             AesGcmCryptoService cryptoService,
@@ -76,6 +78,8 @@ public class LinkedInProcessorService {
             Clock clock) {
         this.routingRepository = routingRepository;
         this.fallbackChainRepository = fallbackChainRepository;
+        this.accountRepository = accountRepository;
+        this.notificationRepository = notificationRepository;
         this.alumniRepository = alumniRepository;
         this.outboxEventRepository = outboxEventRepository;
         this.cryptoService = cryptoService;
@@ -101,8 +105,15 @@ public class LinkedInProcessorService {
             return rescheduleOrFailExhausted(username, List.of());
         }
 
+        String lastError = null;
         for (FallbackChain hop : chain) {
             LinkedInAccount account = hop.getAccount();
+            if (account.isBlocked()) {
+                if (lastError == null && account.getBlockedReason() != null) {
+                    lastError = account.getBlockedReason();
+                }
+                continue;
+            }
             if (rateLimitService.isAccountBlocked(account.getId())) {
                 continue;
             }
@@ -113,24 +124,46 @@ public class LinkedInProcessorService {
             try {
                 LinkedInSession session = decryptSession(account);
                 ExtractedProfile extracted = profileFetcher.fetch(username, session);
+                if (account.getConsecutiveErrors() > 0) {
+                    account.setConsecutiveErrors(0);
+                    accountRepository.save(account);
+                }
                 publishSuccess(username, extracted);
                 return ProcessOutcome.SUCCEEDED;
             } catch (LinkedInRateLimitedException ex) {
-                rateLimitService.markBlocked(account.getId(), RATE_LIMIT_COOLDOWN);
+                lastError = ex.getErrorCode();
+                recordAccountError(account, ex.getErrorCode());
             } catch (LinkedInBlockedException ex) {
-                rateLimitService.markBlocked(account.getId(), BLOCKED_999_COOLDOWN);
+                lastError = ex.getErrorCode();
+                recordAccountError(account, ex.getErrorCode());
             } catch (SessionRejectedException ex) {
-                rateLimitService.markBlocked(account.getId(), SESSION_REJECTED_COOLDOWN);
+                lastError = ex.getErrorCode();
+                recordAccountError(account, ex.getErrorCode());
             } catch (ProfileNotFoundException ex) {
                 publishFailure(username, ex.getErrorCode());
                 return ProcessOutcome.FAILED;
             } catch (LinkedInApiException ex) {
+                recordAccountError(account, ex.getErrorCode());
                 publishFailure(username, ex.getErrorCode());
                 return ProcessOutcome.FAILED;
             }
         }
 
-        return rescheduleOrFailExhausted(username, chain);
+        return rescheduleOrFailExhausted(username, chain, lastError);
+    }
+
+    private void recordAccountError(LinkedInAccount account, String errorCode) {
+        boolean newlyBlocked = account.recordConsecutiveError(errorCode, Instant.now(clock));
+        accountRepository.save(account);
+        if (newlyBlocked) {
+            notificationRepository.save(new Notification(
+                    UUID.randomUUID(),
+                    account.getId(),
+                    account.getName(),
+                    "ACCOUNT_BLOCKED",
+                    "Account '" + account.getName() + "' was blocked after 3 consecutive errors ("
+                            + errorCode + "). Update its credentials to unblock."));
+        }
     }
 
     private LinkedInSession decryptSession(LinkedInAccount account) {
@@ -174,14 +207,21 @@ public class LinkedInProcessorService {
     }
 
     private ProcessOutcome rescheduleOrFailExhausted(String username, List<FallbackChain> chain) {
+        return rescheduleOrFailExhausted(username, chain, null);
+    }
+
+    private ProcessOutcome rescheduleOrFailExhausted(String username, List<FallbackChain> chain, String lastError) {
         Alumni alumni = alumniRepository.findById(username).orElse(null);
         if (alumni == null) {
             return ProcessOutcome.SKIPPED;
         }
+        String resolvedError = (lastError != null && !lastError.isBlank())
+                ? lastError
+                : (chain.isEmpty() ? "NO_ROUTING_CHAIN" : "RATE_LIMIT_EXHAUSTED");
         int maxRetries = settingsCacheService.getMaxProfileRetries();
         if (alumni.getRetryCount() >= maxRetries) {
             alumni.setStatus(AlumniStatus.FAILED);
-            alumni.setError("RATE_LIMIT_EXHAUSTED");
+            alumni.setError(resolvedError);
             return ProcessOutcome.FAILED;
         }
 
@@ -200,7 +240,7 @@ public class LinkedInProcessorService {
         alumni.setRetryCount(alumni.getRetryCount() + 1);
         alumni.setStatus(AlumniStatus.SCHEDULED);
         alumni.setScheduled(nextSlot);
-        alumni.setError("RATE_LIMIT_EXHAUSTED");
+        alumni.setError(resolvedError);
 
         if (!outboxEventRepository.existsByAggregateIdAndStatus(username, OutboxStatus.PENDING)) {
             outboxEventRepository.save(new OutboxEvent("ALUMNI", username, "RESCHEDULE", "{}"));
