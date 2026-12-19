@@ -1,7 +1,10 @@
 package psgtech.cse.linkedindataextractor.api.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -24,6 +27,14 @@ public final class ProfileDtos {
             @JsonProperty("notes") List<String> notes) {
     }
 
+    public record PublicProfilePageResponse(
+            List<PublicAlumniProfileResponse> items,
+            int page,
+            int limit,
+            long total,
+            boolean hasNext) {
+    }
+
     public record PositionItem(
             String companyName,
             String companyLogo,
@@ -39,6 +50,7 @@ public final class ProfileDtos {
             String education,
             Integer year,
             Boolean filterMatched,
+            boolean filterManualOverride,
             AlumniStatus status,
             Instant scheduled,
             String error,
@@ -46,6 +58,30 @@ public final class ProfileDtos {
             List<String> notes,
             Instant createdAt,
             Instant updatedAt) {
+    }
+
+    public record AdminProfileCounts(
+            long all,
+            long scheduled,
+            long pending,
+            long processing,
+            long finished,
+            long failed,
+            long needsReview) {
+    }
+
+    public record AdminProfileListResponse(
+            List<DetailedProfileResponse> items,
+            AdminProfileCounts counts) {
+    }
+
+    public record UpdateFilterRequest(
+            @NotNull(message = "filterMatched is required")
+            Boolean filterMatched,
+            @Min(value = 1900, message = "year must be >= 1900")
+            @Max(value = 2100, message = "year must be <= 2100")
+            Integer year,
+            Boolean manualOverride) {
     }
 
     public record BulkRetryRequest(

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountsApi, authApi, notificationsApi, profilesApi, routingApi, settingsApi } from '@/api/endpoints'
+import { TooltipProvider } from '@/components/ui/info-tip'
 import { AuthProvider } from '@/context/AuthContext'
 import { ThemeProvider } from '@/context/ThemeContext'
 import { IngestPage } from '@/pages/IngestPage'
@@ -11,10 +12,32 @@ import { ProfilesPage } from '@/pages/ProfilesPage'
 import { RoutingPage } from '@/pages/RoutingPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 
+function wrap(ui: React.ReactElement) {
+  return (
+    <TooltipProvider>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </TooltipProvider>
+  )
+}
+
 describe('Frontend pages', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.spyOn(authApi, 'me').mockRejectedValue(new Error('Unauthorized'))
+    vi.spyOn(accountsApi, 'list').mockResolvedValue([
+      {
+        id: 'acc-1',
+        name: 'bot-01',
+        rateLimit: 30,
+        interval: 'DAY',
+        blocked: false,
+        consecutiveErrors: 0,
+        blockedAt: null,
+        blockedReason: null,
+        createdAt: '2026-12-18T00:00:00Z',
+        updatedAt: '2026-12-18T00:00:00Z',
+      },
+    ])
   })
 
   it('validates and submits LoginPage', async () => {
@@ -41,14 +64,10 @@ describe('Frontend pages', () => {
     })
   })
 
-  it('shows live valid and invalid line counts in IngestPage Batch URLs', async () => {
-    render(
-      <MemoryRouter>
-        <IngestPage />
-      </MemoryRouter>,
-    )
+  it('shows live valid and invalid line counts in IngestPage Paste List', async () => {
+    render(wrap(<IngestPage />))
 
-    const batchTab = screen.getByRole('tab', { name: 'Batch URLs' })
+    const batchTab = screen.getByRole('tab', { name: 'Paste List' })
     fireEvent.mouseDown(batchTab)
     fireEvent.click(batchTab)
 
@@ -63,7 +82,7 @@ describe('Frontend pages', () => {
     expect(screen.getByText(/1 invalid \(line 2\)/i)).toBeInTheDocument()
   })
 
-  it('displays routing chain and marks unsaved changes on reorder', async () => {
+  it('displays account order without chain name and marks unsaved changes on reorder', async () => {
     vi.spyOn(accountsApi, 'list').mockResolvedValue([
       {
         id: 'acc-1',
@@ -103,13 +122,10 @@ describe('Frontend pages', () => {
       },
     ])
 
-    render(
-      <MemoryRouter>
-        <RoutingPage />
-      </MemoryRouter>,
-    )
+    render(wrap(<RoutingPage />))
 
     expect(await screen.findByText('bot-01')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Chain Name')).not.toBeInTheDocument()
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Move bot-02 up' }))
@@ -124,11 +140,7 @@ describe('Frontend pages', () => {
       },
     })
 
-    render(
-      <MemoryRouter>
-        <SettingsPage />
-      </MemoryRouter>,
-    )
+    render(wrap(<SettingsPage />))
 
     const intervalInput = await screen.findByLabelText('Delay between requests (seconds)')
     await waitFor(() => {
@@ -158,11 +170,7 @@ describe('Frontend pages', () => {
       },
     })
 
-    render(
-      <MemoryRouter>
-        <SettingsPage />
-      </MemoryRouter>,
-    )
+    render(wrap(<SettingsPage />))
 
     expect(await screen.findByText(/No filter configured/i)).toBeInTheDocument()
 
@@ -185,58 +193,157 @@ describe('Frontend pages', () => {
     })
   })
 
-  it('sorts ProfilesPage rows in ascending order of scheduled/updated time', async () => {
-    vi.spyOn(profilesApi, 'listPublic').mockResolvedValue([
-      {
-        Name: null,
-        'Profile Pic': null,
-        'Latest Company': null,
-        'Latest Position': null,
-        Education: null,
-        Filter: null,
-        Year: null,
-        'LinkedIn URL': 'https://www.linkedin.com/in/later-user',
-        notes: [],
+  it('sorts ProfilesPage rows in ascending order of scheduled/updated time via single admin fetch', async () => {
+    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
+      items: [
+        {
+          slug: 'later-user',
+          linkedInUrl: 'https://www.linkedin.com/in/later-user',
+          name: null,
+          profilePic: null,
+          education: null,
+          year: null,
+          filterMatched: null,
+          filterManualOverride: false,
+          status: 'SCHEDULED',
+          scheduled: '2026-12-18T18:36:00Z',
+          error: null,
+          positions: [],
+          notes: [],
+          createdAt: '2026-12-18T06:00:00Z',
+          updatedAt: '2026-12-18T06:00:00Z',
+        },
+        {
+          slug: 'earlier-user',
+          linkedInUrl: 'https://www.linkedin.com/in/earlier-user',
+          name: null,
+          profilePic: null,
+          education: null,
+          year: null,
+          filterMatched: null,
+          filterManualOverride: false,
+          status: 'SCHEDULED',
+          scheduled: '2026-12-18T06:21:00Z',
+          error: null,
+          positions: [],
+          notes: [],
+          createdAt: '2026-12-18T06:00:00Z',
+          updatedAt: '2026-12-18T06:00:00Z',
+        },
+      ],
+      counts: {
+        all: 2,
+        scheduled: 2,
+        pending: 0,
+        processing: 0,
+        finished: 0,
+        failed: 0,
+        needsReview: 0,
       },
-      {
-        Name: null,
-        'Profile Pic': null,
-        'Latest Company': null,
-        'Latest Position': null,
-        Education: null,
-        Filter: null,
-        Year: null,
-        'LinkedIn URL': 'https://www.linkedin.com/in/earlier-user',
-        notes: [],
-      },
-    ])
+    })
 
-    vi.spyOn(profilesApi, 'getDetailed').mockImplementation(async (slug: string) => ({
-      slug,
-      linkedInUrl: `https://www.linkedin.com/in/${slug}`,
-      name: null,
+    render(wrap(<ProfilesPage />))
+
+    await screen.findByText('@earlier-user')
+    const links = screen.getAllByRole('link')
+    expect(links.map((el) => el.textContent)).toEqual(['@earlier-user', '@later-user'])
+  })
+
+  it('allows manually approving an unmatched profile from Needs Review', async () => {
+    const unmatched = {
+      slug: 'review-me',
+      linkedInUrl: 'https://www.linkedin.com/in/review-me',
+      name: 'Priya Nair',
       profilePic: null,
-      education: null,
-      year: null,
-      filterMatched: null,
-      status: 'SCHEDULED',
-      scheduled: slug === 'earlier-user' ? '2026-12-18T06:21:00Z' : '2026-12-18T18:36:00Z',
+      education: 'PSG College of Technology',
+      year: 2023,
+      filterMatched: false,
+      filterManualOverride: false,
+      status: 'FINISHED' as const,
+      scheduled: null,
       error: null,
       positions: [],
       notes: [],
       createdAt: '2026-12-18T06:00:00Z',
       updatedAt: '2026-12-18T06:00:00Z',
-    }))
+    }
+    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
+      items: [unmatched],
+      counts: {
+        all: 1,
+        scheduled: 0,
+        pending: 0,
+        processing: 0,
+        finished: 1,
+        failed: 0,
+        needsReview: 1,
+      },
+    })
+    const updateSpy = vi.spyOn(profilesApi, 'updateFilter').mockResolvedValue({
+      ...unmatched,
+      filterMatched: true,
+      filterManualOverride: true,
+    })
 
-    render(
-      <MemoryRouter>
-        <ProfilesPage />
-      </MemoryRouter>,
-    )
+    render(wrap(<ProfilesPage />))
 
-    await screen.findByText('@earlier-user')
-    const links = screen.getAllByRole('link')
-    expect(links.map((el) => el.textContent)).toEqual(['@earlier-user', '@later-user'])
+    await screen.findByText('Not Matched · \'23')
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledWith('review-me', {
+        filterMatched: true,
+        year: 2023,
+        manualOverride: true,
+      })
+    })
+    expect(await screen.findByText(/Match · Manual/i)).toBeInTheDocument()
+  })
+
+  it('deletes a profile after confirmation in ProfilesPage', async () => {
+    const profile = {
+      slug: 'delete-me',
+      linkedInUrl: 'https://www.linkedin.com/in/delete-me',
+      name: 'Delete Me',
+      profilePic: null,
+      education: null,
+      year: 2024,
+      filterMatched: true,
+      filterManualOverride: false,
+      status: 'FINISHED' as const,
+      scheduled: null,
+      error: null,
+      positions: [],
+      notes: [],
+      createdAt: '2026-12-18T06:00:00Z',
+      updatedAt: '2026-12-18T06:00:00Z',
+    }
+    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
+      items: [profile],
+      counts: {
+        all: 1,
+        scheduled: 0,
+        pending: 0,
+        processing: 0,
+        finished: 1,
+        failed: 0,
+        needsReview: 0,
+      },
+    })
+    const deleteSpy = vi.spyOn(profilesApi, 'delete').mockResolvedValue(undefined)
+
+    render(wrap(<ProfilesPage />))
+
+    await screen.findByText('@delete-me')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Delete Me' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Profile' }))
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith('delete-me')
+    })
+    await waitFor(() => {
+      expect(screen.queryByText('@delete-me')).not.toBeInTheDocument()
+    })
   })
 
   it('renders unread notifications by default and shows all under the All tab', async () => {
@@ -262,11 +369,7 @@ describe('Frontend pages', () => {
     ])
     const markReadSpy = vi.spyOn(notificationsApi, 'markRead').mockResolvedValue(undefined)
 
-    render(
-      <MemoryRouter>
-        <NotificationsPage />
-      </MemoryRouter>,
-    )
+    render(wrap(<NotificationsPage />))
 
     expect(await screen.findByText(/Account 'bot-01' was blocked/i)).toBeInTheDocument()
     expect(screen.queryByText(/Account 'bot-02' session was rejected/i)).not.toBeInTheDocument()
@@ -286,23 +389,9 @@ describe('Frontend pages', () => {
   })
 
   it('paginates ProfilesPage rows and switches pages', async () => {
-    const publicRows = Array.from({ length: 12 }, (_, idx) => {
-      const num = String(idx + 1).padStart(2, '0')
-      return {
-        Name: `Alumni ${num}`,
-        'Profile Pic': null,
-        'Latest Company': null,
-        'Latest Position': null,
-        Education: null,
-        Filter: null,
-        Year: null,
-        'LinkedIn URL': `https://www.linkedin.com/in/alumni-${num}`,
-        notes: [],
-      }
-    })
-    vi.spyOn(profilesApi, 'listPublic').mockResolvedValue(publicRows)
-    vi.spyOn(profilesApi, 'getDetailed').mockImplementation(async (slug) => {
-      const num = Number(slug.replace('alumni-', ''))
+    const items = Array.from({ length: 12 }, (_, idx) => {
+      const num = idx + 1
+      const slug = `alumni-${String(num).padStart(2, '0')}`
       const minute = String(num).padStart(2, '0')
       return {
         slug,
@@ -312,7 +401,8 @@ describe('Frontend pages', () => {
         education: null,
         year: null,
         filterMatched: null,
-        status: 'FINISHED',
+        filterManualOverride: false,
+        status: 'FINISHED' as const,
         scheduled: null,
         error: null,
         positions: [],
@@ -321,12 +411,20 @@ describe('Frontend pages', () => {
         updatedAt: `2026-12-18T06:${minute}:00Z`,
       }
     })
+    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
+      items,
+      counts: {
+        all: 12,
+        scheduled: 0,
+        pending: 0,
+        processing: 0,
+        finished: 12,
+        failed: 0,
+        needsReview: 0,
+      },
+    })
 
-    render(
-      <MemoryRouter>
-        <ProfilesPage />
-      </MemoryRouter>,
-    )
+    render(wrap(<ProfilesPage />))
 
     await screen.findByText('@alumni-01')
     expect(screen.getByText('@alumni-12')).toBeInTheDocument()

@@ -1,4 +1,4 @@
-import * as DialogPrimitive from '@radix-ui/react-dialog'
+import { Dialog as DialogPrimitive } from '@animate-ui/react/primitives/radix-ui'
 import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -16,7 +16,7 @@ export function SheetContent({
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55" />
-      <DialogPrimitive.Content className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-200 bg-white text-zinc-950 dark:border-[#27272A] dark:bg-[#111113] dark:text-[#FAFAFA]">
+      <DialogPrimitive.Content className="fixed right-0 top-0 z-50 flex h-full w-full max-w-[480px] flex-col border-l border-zinc-200 bg-white text-zinc-950 shadow-2xl dark:border-[#27272A] dark:bg-[#111113] dark:text-[#FAFAFA]">
         <div className="flex items-start justify-between border-b border-zinc-200 px-5 py-4 dark:border-[#27272A]">
           <div className="min-w-0">
             <DialogPrimitive.Title className="truncate text-base font-semibold tracking-tight">

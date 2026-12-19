@@ -16,4 +16,6 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
     List<OutboxEvent> lockPending(@Param("batchSize") int batchSize);
 
     boolean existsByAggregateIdAndStatus(String aggregateId, OutboxStatus status);
+
+    void deleteByAggregateTypeAndAggregateId(String aggregateType, String aggregateId);
 }

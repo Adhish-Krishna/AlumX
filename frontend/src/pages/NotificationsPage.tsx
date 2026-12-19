@@ -1,10 +1,12 @@
-import { Bell, CheckCheck } from 'lucide-react'
+import { CheckCheck } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/client'
 import { notificationsApi } from '@/api/endpoints'
+import { AppLoader } from '@/components/ui/app-loader'
 import { Pill } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatIst } from '@/lib/time'
 import type { NotificationResponse } from '@/types/api'
@@ -38,16 +40,15 @@ export function NotificationsPage() {
   const renderList = (list: NotificationResponse[], emptyMessage: string) => (
     <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]">
       {loading ? (
-        <div className="px-4 py-10 text-center text-xs text-zinc-500 dark:text-[#71717A]">
-          Loading notifications...
+        <div className="py-10">
+          <AppLoader size="sm" label="Loading notifications..." />
         </div>
       ) : list.length === 0 ? (
-        <div className="flex flex-col items-center px-4 py-12 text-center">
-          <Bell className="mb-2 h-5 w-5 text-zinc-400" />
-          <div className="text-xs text-zinc-500 dark:text-[#71717A]">
-            {emptyMessage}
-          </div>
-        </div>
+        <EmptyState
+          illustration="notifications"
+          title={emptyMessage}
+          description="Alerts appear here if LinkedIn pauses or rejects one of your accounts."
+        />
       ) : (
         <div>
           {list.map((n) => (
@@ -105,6 +106,7 @@ export function NotificationsPage() {
     try {
       await notificationsApi.markRead(id)
       setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
+      window.dispatchEvent(new Event('alumx:notifications-updated'))
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to mark notification as read.')
     }
@@ -115,6 +117,7 @@ export function NotificationsPage() {
     try {
       await notificationsApi.markAllRead()
       setItems((prev) => prev.map((n) => ({ ...n, read: true })))
+      window.dispatchEvent(new Event('alumx:notifications-updated'))
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to mark all as read.')
     } finally {

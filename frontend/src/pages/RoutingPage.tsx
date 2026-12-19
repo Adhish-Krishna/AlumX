@@ -1,24 +1,27 @@
-import { ArrowDown, ArrowUp, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/client'
 import { accountsApi, routingApi } from '@/api/endpoints'
+import { AppLoader } from '@/components/ui/app-loader'
 import { Pill } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { EmptyState } from '@/components/ui/empty-state'
+import { InfoTip } from '@/components/ui/info-tip'
 import type { AccountResponse, RoutingResponse } from '@/types/api'
 
+const DEFAULT_CHAIN_NAME = 'default-routing'
+
 function ordinalLabel(index: number): string {
-  if (index === 0) return '1st · Primary'
-  if (index === 1) return '2nd · Fallback'
-  if (index === 2) return '3rd · Fallback'
-  return `${index + 1}th · Fallback`
+  if (index === 0) return '1. Primary'
+  return `${index + 1}. Backup`
 }
 
 export function RoutingPage() {
+  const navigate = useNavigate()
   const [accounts, setAccounts] = useState<AccountResponse[]>([])
   const [existingRouting, setExistingRouting] = useState<RoutingResponse | null>(null)
-  const [chainName, setChainName] = useState('default-routing')
   const [chainAccountIds, setChainAccountIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -36,15 +39,13 @@ export function RoutingPage() {
       const current = routings[0] ?? null
       setExistingRouting(current)
       if (current) {
-        setChainName(current.name)
         const sorted = [...current.chain].sort((a, b) => a.position - b.position)
         setChainAccountIds(sorted.map((c) => c.accountId))
       } else {
-        setChainName('default-routing')
         setChainAccountIds([])
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load routing configuration.')
+      setError(err instanceof ApiError ? err.message : 'Failed to load account order.')
     } finally {
       setLoading(false)
     }
@@ -66,17 +67,16 @@ export function RoutingPage() {
 
   const isDirty = useMemo(() => {
     if (!existingRouting) {
-      return chainAccountIds.length > 0 || chainName !== 'default-routing'
+      return chainAccountIds.length > 0
     }
     const origIds = [...existingRouting.chain]
       .sort((a, b) => a.position - b.position)
       .map((c) => c.accountId)
     return (
-      chainName.trim() !== existingRouting.name ||
       origIds.length !== chainAccountIds.length ||
       origIds.some((id, idx) => id !== chainAccountIds[idx])
     )
-  }, [existingRouting, chainName, chainAccountIds])
+  }, [existingRouting, chainAccountIds])
 
   const moveItem = (index: number, delta: -1 | 1) => {
     const target = index + delta
@@ -103,14 +103,12 @@ export function RoutingPage() {
 
   const handleDiscard = () => {
     if (existingRouting) {
-      setChainName(existingRouting.name)
       setChainAccountIds(
         [...existingRouting.chain]
           .sort((a, b) => a.position - b.position)
           .map((c) => c.accountId),
       )
     } else {
-      setChainName('default-routing')
       setChainAccountIds([])
     }
     setError(null)
@@ -120,12 +118,8 @@ export function RoutingPage() {
   const handleSave = async () => {
     setError(null)
     setSavedMsg(null)
-    if (!chainName.trim()) {
-      setError('Routing name is required.')
-      return
-    }
     if (chainAccountIds.length === 0) {
-      setError('Add at least one LinkedIn account to the fallback chain.')
+      setError('Add at least one LinkedIn account to the order.')
       return
     }
 
@@ -133,25 +127,26 @@ export function RoutingPage() {
       accountId,
       position,
     }))
+    const nameToSave = existingRouting?.name || DEFAULT_CHAIN_NAME
 
     setSaving(true)
     try {
       if (existingRouting) {
         await routingApi.edit({
           id: existingRouting.id,
-          name: chainName.trim(),
+          name: nameToSave,
           chain: chainPayload,
         })
       } else {
         await routingApi.create({
-          name: chainName.trim(),
+          name: nameToSave,
           chain: chainPayload,
         })
       }
       await loadData()
-      setSavedMsg('Fallback routing chain saved.')
+      setSavedMsg('Account order saved.')
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to save routing chain.')
+      setError(err instanceof ApiError ? err.message : 'Failed to save account order.')
     } finally {
       setSaving(false)
     }
@@ -165,7 +160,7 @@ export function RoutingPage() {
       setConfirmDeleteOpen(false)
       await loadData()
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to delete routing chain.')
+      setError(err instanceof ApiError ? err.message : 'Failed to clear account order.')
       setConfirmDeleteOpen(false)
     } finally {
       setDeleting(false)
@@ -176,11 +171,17 @@ export function RoutingPage() {
     <div className="mx-auto max-w-3xl">
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-            Fallback Routing
-          </h1>
+          <div className="flex items-center gap-1.5">
+            <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+              Account Order
+            </h1>
+            <InfoTip
+              text="AlumX uses your primary account first. If it hits its daily limit or gets blocked, it automatically switches to the next backup account."
+              label="About Account Order"
+            />
+          </div>
           <p className="mt-1 text-xs text-zinc-500 dark:text-[#A1A1AA]">
-            Single active chain; fails over sequentially when an account hits a rate limit or block.
+            Choose which LinkedIn account runs first, and which backups take over if needed.
           </p>
         </div>
         {isDirty && <Pill variant="amber">Unsaved changes</Pill>}
@@ -204,33 +205,36 @@ export function RoutingPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]">
-        <div className="border-b border-zinc-200 px-4 py-3 dark:border-[#27272A]">
-          <label
-            htmlFor="routing-name"
-            className="mb-1 block text-[11px] font-medium text-zinc-500 dark:text-[#71717A]"
-          >
-            Chain Name
-          </label>
-          <Input
-            id="routing-name"
-            value={chainName}
-            onChange={(e) => {
-              setChainName(e.target.value)
-              setSavedMsg(null)
-            }}
-            disabled={loading || saving}
-            className="max-w-xs"
-          />
+      {!loading && accounts.length === 1 && (
+        <div className="mb-4 rounded-md border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-600 dark:border-[#27272A] dark:bg-[#111113] dark:text-[#A1A1AA]">
+          Add a second LinkedIn account to enable automatic backup switching if your primary account hits its daily limit.
         </div>
+      )}
 
+      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]">
         {loading ? (
-          <div className="px-4 py-8 text-center text-xs text-zinc-500 dark:text-[#71717A]">
-            Loading routing chain...
+          <div className="py-10">
+            <AppLoader size="sm" label="Loading account order..." />
           </div>
         ) : chainAccountIds.length === 0 ? (
-          <div className="border-b border-zinc-200 px-4 py-8 text-center text-xs text-zinc-500 dark:border-[#27272A] dark:text-[#71717A]">
-            No accounts in the fallback chain yet. Select an account below to begin.
+          <div className="border-b border-zinc-200 dark:border-[#27272A]">
+            <EmptyState
+              illustration="routing"
+              title="No account order configured"
+              description={
+                accounts.length === 0
+                  ? 'Connect a LinkedIn account and it will automatically be placed first.'
+                  : 'Select an account below to set your primary lookup account.'
+              }
+              action={
+                accounts.length === 0 ? (
+                  <Button size="sm" onClick={() => navigate('/accounts')}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Account
+                  </Button>
+                ) : undefined
+              }
+            />
           </div>
         ) : (
           <div>
@@ -239,14 +243,14 @@ export function RoutingPage() {
               return (
                 <div
                   key={id}
-                  className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3 dark:border-[#27272A]"
+                  className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-4 py-3.5 dark:border-[#27272A]"
                 >
                   <div className="flex flex-wrap items-center gap-3">
                     <span
                       className={
                         idx === 0
-                          ? 'min-w-[92px] text-[11px] font-semibold text-lime-700 dark:text-lime-400'
-                          : 'min-w-[92px] text-[11px] font-medium text-zinc-500 dark:text-[#A1A1AA]'
+                          ? 'min-w-[84px] text-[11px] font-semibold text-lime-700 dark:text-lime-300'
+                          : 'min-w-[84px] text-[11px] font-medium text-zinc-500 dark:text-[#A1A1AA]'
                       }
                     >
                       {ordinalLabel(idx)}
@@ -255,9 +259,18 @@ export function RoutingPage() {
                       {acc?.name ?? id}
                     </span>
                     {acc && (
-                      <Pill className="tabular-nums">
-                        {acc.rateLimit} / {acc.interval} · IST
-                      </Pill>
+                      <>
+                        <Pill className="tabular-nums">
+                          {acc.rateLimit} / {acc.interval.toLowerCase()}
+                        </Pill>
+                        {acc.blocked ? (
+                          <Pill variant="amber">Needs attention</Pill>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-400">
+                            Active
+                          </span>
+                        )}
+                      </>
                     )}
                   </div>
 
@@ -304,17 +317,17 @@ export function RoutingPage() {
             value=""
             onChange={(e) => addAccount(e.target.value)}
             disabled={loading || saving || availableAccounts.length === 0}
-            aria-label="Add account to chain"
-            className="h-9 w-full rounded-md border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-700 focus:border-lime-500 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#A1A1AA] dark:focus:border-lime-400"
+            aria-label="Add backup account"
+            className="h-9 w-full rounded-md border border-zinc-200 bg-zinc-50 px-3 text-xs text-zinc-700 focus:border-lime-600 focus:outline-none disabled:opacity-50 dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#A1A1AA] dark:focus:border-lime-400"
           >
             <option value="">
               {availableAccounts.length === 0
-                ? 'All accounts are already in the chain'
-                : '+ Add account to chain...'}
+                ? 'All connected accounts are already in this order'
+                : '+ Add backup account...'}
             </option>
             {availableAccounts.map((acc) => (
               <option key={acc.id} value={acc.id}>
-                {acc.name} ({acc.rateLimit} / {acc.interval} · IST)
+                {acc.name} ({acc.rateLimit} / {acc.interval.toLowerCase()})
               </option>
             ))}
           </select>
@@ -330,7 +343,7 @@ export function RoutingPage() {
                 disabled={saving || deleting}
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                Delete Chain
+                Clear Order
               </Button>
             )}
           </div>
@@ -348,7 +361,7 @@ export function RoutingPage() {
               onClick={handleSave}
               disabled={(!isDirty && Boolean(existingRouting)) || saving || chainAccountIds.length === 0}
             >
-              {saving ? 'Saving...' : 'Save Chain'}
+              {saving ? 'Saving...' : 'Save Order'}
             </Button>
           </div>
         </div>
@@ -356,15 +369,15 @@ export function RoutingPage() {
 
       <Dialog open={confirmDeleteOpen} onOpenChange={setConfirmDeleteOpen}>
         <DialogContent
-          title="Delete Fallback Chain"
-          description="Scraping will pause until a new routing chain is created."
+          title="Clear Account Order"
+          description="Profile lookups will pause until at least one account is placed back in the order."
         >
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConfirmDeleteOpen(false)} disabled={deleting}>
               Cancel
             </Button>
             <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
-              {deleting ? 'Deleting...' : 'Delete Chain'}
+              {deleting ? 'Clearing...' : 'Clear Order'}
             </Button>
           </div>
         </DialogContent>

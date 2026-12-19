@@ -7,19 +7,27 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
 import psgtech.cse.linkedindataextractor.api.dto.AccountDtos.AccountResponse;
+import psgtech.cse.linkedindataextractor.api.dto.AccountDtos.AddAccountRequest;
 import psgtech.cse.linkedindataextractor.api.dto.AccountDtos.EditAccountRequest;
+import psgtech.cse.linkedindataextractor.core.domain.FallbackChain;
 import psgtech.cse.linkedindataextractor.core.domain.LinkedInAccount;
 import psgtech.cse.linkedindataextractor.core.domain.RateLimitInterval;
+import psgtech.cse.linkedindataextractor.core.domain.Routing;
+import psgtech.cse.linkedindataextractor.core.repository.FallbackChainRepository;
 import psgtech.cse.linkedindataextractor.core.repository.LinkedInAccountRepository;
 import psgtech.cse.linkedindataextractor.core.repository.NotificationRepository;
+import psgtech.cse.linkedindataextractor.core.repository.RoutingRepository;
 import psgtech.cse.linkedindataextractor.core.security.AesGcmCryptoService;
 
 @ExtendWith(MockitoExtension.class)
@@ -27,13 +35,39 @@ class AccountServiceTest {
 
     @Mock private LinkedInAccountRepository accounts;
     @Mock private NotificationRepository notifications;
+    @Mock private RoutingRepository routings;
+    @Mock private FallbackChainRepository chains;
+    @Mock private JdbcTemplate jdbcTemplate;
     @Mock private AesGcmCryptoService crypto;
 
     private AccountService service;
 
     @BeforeEach
     void setUp() {
-        service = new AccountService(accounts, notifications, crypto);
+        service = new AccountService(accounts, notifications, routings, chains, jdbcTemplate, crypto);
+    }
+
+    @Test
+    void addAutoEnrollsAccountIntoDefaultFallbackChain() {
+        when(accounts.existsByNameIgnoreCase("primary")).thenReturn(false);
+        when(crypto.encrypt(any(), any())).thenReturn("enc");
+        when(accounts.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(routings.findAll()).thenReturn(List.of());
+        when(routings.save(any(Routing.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chains.findByRoutingIdOrderByPositionAsc(any())).thenReturn(List.of());
+
+        AccountResponse res = service.add(new AddAccountRequest(
+                "primary",
+                "li_at=abc; JSESSIONID=\"ajax:1\"",
+                "Mozilla/5.0",
+                30,
+                RateLimitInterval.DAY));
+
+        assertThat(res.name()).isEqualTo("primary");
+        ArgumentCaptor<FallbackChain> captor = ArgumentCaptor.forClass(FallbackChain.class);
+        verify(chains).save(captor.capture());
+        assertThat(captor.getValue().getPosition()).isZero();
+        assertThat(captor.getValue().getAccount().getName()).isEqualTo("primary");
     }
 
     @Test

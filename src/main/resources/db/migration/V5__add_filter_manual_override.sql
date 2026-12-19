@@ -1,0 +1,2 @@
+ALTER TABLE alumni
+    ADD COLUMN filter_manual_override BOOLEAN NOT NULL DEFAULT FALSE;

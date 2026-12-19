@@ -2,6 +2,7 @@ import { apiDownload, apiRequest } from './client'
 import type {
   AccountResponse,
   AddAccountRequest,
+  AdminProfileListResponse,
   AuthResponse,
   BatchIngestRequest,
   BulkRetryRequest,
@@ -14,11 +15,12 @@ import type {
   IngestResponse,
   LoginRequest,
   NotificationResponse,
-  PublicAlumniProfileResponse,
+  PublicProfilePageResponse,
   RetryResponse,
   RoutingResponse,
   SettingsResponse,
   SetupRequest,
+  UpdateFilterRequest,
 } from '@/types/api'
 
 export const authApi = {
@@ -40,12 +42,26 @@ export const authApi = {
 }
 
 export const profilesApi = {
-  listPublic: (limit = 100, page = 0) =>
-    apiRequest<PublicAlumniProfileResponse[]>(`/profile?limit=${limit}&page=${page}`, {
+  listPublic: (limit = 25, page = 0, matched?: boolean) => {
+    const params = new URLSearchParams({ limit: String(limit), page: String(page) })
+    if (matched !== undefined) params.set('matched', String(matched))
+    return apiRequest<PublicProfilePageResponse>(`/profile?${params.toString()}`, {
       omitCredentials: true,
-    }),
+    })
+  },
+  listAdmin: () =>
+    apiRequest<AdminProfileListResponse>('/profile/admin'),
   getDetailed: (slug: string) =>
     apiRequest<DetailedProfileResponse>(`/profile/${encodeURIComponent(slug)}`),
+  updateFilter: (slug: string, body: UpdateFilterRequest) =>
+    apiRequest<DetailedProfileResponse>(`/profile/${encodeURIComponent(slug)}/filter`, {
+      method: 'PATCH',
+      body,
+    }),
+  delete: (slug: string) =>
+    apiRequest<void>(`/profile/${encodeURIComponent(slug)}`, {
+      method: 'DELETE',
+    }),
   retrySingle: (slug: string) =>
     apiRequest<RetryResponse>(`/profile/${encodeURIComponent(slug)}/retry`, {
       method: 'POST',

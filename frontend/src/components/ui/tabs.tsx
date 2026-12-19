@@ -1,4 +1,4 @@
-import * as TabsPrimitive from '@radix-ui/react-tabs'
+import { Tabs as TabsPrimitive } from '@animate-ui/react/primitives/radix-ui'
 import type { ComponentPropsWithoutRef } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -26,7 +26,7 @@ export function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        'inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent py-2.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 data-[state=active]:border-lime-500 data-[state=active]:text-zinc-950 dark:text-[#A1A1AA] dark:hover:text-[#FAFAFA] dark:data-[state=active]:border-lime-400 dark:data-[state=active]:text-[#FAFAFA] cursor-pointer',
+        'relative inline-flex items-center gap-2 whitespace-nowrap border-b-2 border-transparent py-2.5 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-900 data-[state=active]:border-lime-600 data-[state=active]:text-zinc-950 dark:text-[#A1A1AA] dark:hover:text-[#FAFAFA] dark:data-[state=active]:border-lime-400 dark:data-[state=active]:text-[#FAFAFA] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-600/50 dark:focus-visible:ring-lime-400/60',
         className,
       )}
       {...props}

@@ -33,6 +33,9 @@ public class Alumni {
     @Column(name = "filter_matched")
     private Boolean filterMatched;
 
+    @Column(name = "filter_manual_override", nullable = false)
+    private boolean filterManualOverride = false;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 16)
     private AlumniStatus status;
@@ -115,6 +118,14 @@ public class Alumni {
 
     public void setFilterMatched(Boolean filterMatched) {
         this.filterMatched = filterMatched;
+    }
+
+    public boolean isFilterManualOverride() {
+        return filterManualOverride;
+    }
+
+    public void setFilterManualOverride(boolean filterManualOverride) {
+        this.filterManualOverride = filterManualOverride;
     }
 
     public AlumniStatus getStatus() {

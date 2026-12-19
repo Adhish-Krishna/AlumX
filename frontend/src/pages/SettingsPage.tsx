@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client'
 import { settingsApi } from '@/api/endpoints'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { NumberInput } from '@/components/ui/number-input'
 import type {
   FilterCondition,
   FilterField,
@@ -254,15 +255,13 @@ export function SettingsPage() {
               >
                 Delay between requests (seconds)
               </label>
-              <Input
+              <NumberInput
                 id="setting-interval"
-                type="number"
                 min={1}
                 max={86400}
                 value={interval}
-                onChange={(e) => setInterval(e.target.value)}
+                onChange={setInterval}
                 disabled={loading || saving}
-                className="tabular-nums"
               />
               <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
                 Allowed: 1–86,400s · Default: 30s
@@ -276,15 +275,13 @@ export function SettingsPage() {
               >
                 Max automatic retries
               </label>
-              <Input
+              <NumberInput
                 id="setting-retries"
-                type="number"
                 min={0}
                 max={100}
                 value={maxRetries}
-                onChange={(e) => setMaxRetries(e.target.value)}
+                onChange={setMaxRetries}
                 disabled={loading || saving}
-                className="tabular-nums"
               />
               <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
                 Allowed: 0–100 · Default: 1
@@ -396,14 +393,25 @@ export function SettingsPage() {
                           ))}
                         </select>
 
-                        <Input
-                          aria-label={`Condition ${idx + 1} value`}
-                          type={isNumericField(condition.field) ? 'number' : 'text'}
-                          placeholder={isNumericField(condition.field) ? '2027' : 'Value...'}
-                          value={condition.value}
-                          onChange={(e) => updateCondition(idx, { value: e.target.value })}
-                          disabled={loading || saving}
-                        />
+                        {isNumericField(condition.field) ? (
+                          <NumberInput
+                            aria-label={`Condition ${idx + 1} value`}
+                            placeholder="2027"
+                            showSteppers={false}
+                            value={condition.value}
+                            onChange={(val) => updateCondition(idx, { value: val })}
+                            disabled={loading || saving}
+                          />
+                        ) : (
+                          <Input
+                            aria-label={`Condition ${idx + 1} value`}
+                            type="text"
+                            placeholder="Value..."
+                            value={condition.value}
+                            onChange={(e) => updateCondition(idx, { value: e.target.value })}
+                            disabled={loading || saving}
+                          />
+                        )}
 
                         <Button
                           type="button"

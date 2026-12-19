@@ -16,11 +16,15 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.AdminProfileCounts;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.AdminProfileListResponse;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.BulkRetryRequest;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.DetailedProfileResponse;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.PositionItem;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.PublicAlumniProfileResponse;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.PublicProfilePageResponse;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.RetryResponse;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.UpdateFilterRequest;
 import psgtech.cse.linkedindataextractor.api.validation.CsvSanitizer;
 import psgtech.cse.linkedindataextractor.api.validation.LinkedInUrlValidator;
 import psgtech.cse.linkedindataextractor.core.domain.Alumni;
@@ -66,7 +70,7 @@ public class ProfileService {
     }
 
     @Transactional(readOnly = true)
-    public List<PublicAlumniProfileResponse> listPublicProfiles(Integer limit, Integer page) {
+    public PublicProfilePageResponse listPublicProfiles(Integer limit, Integer page, Boolean matched) {
         int resolvedLimit = limit == null ? defaultPageLimit : limit;
         int resolvedPage = page == null ? 0 : page;
         if (resolvedLimit < 1 || resolvedLimit > maxPageLimit) {
@@ -78,11 +82,15 @@ public class ProfileService {
             throw new BadRequestException("INVALID_PAGINATION", "page must be >= 0");
         }
 
-        Page<Alumni> alumniPage = alumniRepository.findAllByOrderByCreatedAtDesc(
-                PageRequest.of(resolvedPage, resolvedLimit));
+        PageRequest pageable = PageRequest.of(resolvedPage, resolvedLimit);
+        Page<Alumni> alumniPage = matched == null
+                ? alumniRepository.findByStatusOrderByCreatedAtDesc(AlumniStatus.FINISHED, pageable)
+                : alumniRepository.findByStatusAndFilterMatchedOrderByCreatedAtDesc(
+                        AlumniStatus.FINISHED, matched, pageable);
         List<Alumni> alumniList = alumniPage.getContent();
         if (alumniList.isEmpty()) {
-            return List.of();
+            return new PublicProfilePageResponse(
+                    List.of(), resolvedPage, resolvedLimit, alumniPage.getTotalElements(), alumniPage.hasNext());
         }
 
         List<String> slugs = alumniList.stream().map(Alumni::getUrl).toList();
@@ -96,7 +104,7 @@ public class ProfileService {
             notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
         }
 
-        return alumniList.stream().map(a -> {
+        List<PublicAlumniProfileResponse> items = alumniList.stream().map(a -> {
             Position latestPos = resolveLatestPosition(positionsBySlug.getOrDefault(a.getUrl(), List.of()));
             String latestCompany = latestPos != null ? latestPos.getCompany().getName() : null;
             String latestTitle = latestPos != null ? latestPos.getPosition() : null;
@@ -111,6 +119,113 @@ public class ProfileService {
                     a.getFullLinkedInUrl(),
                     notesBySlug.getOrDefault(a.getUrl(), List.of()));
         }).toList();
+
+        return new PublicProfilePageResponse(
+                items, resolvedPage, resolvedLimit, alumniPage.getTotalElements(), alumniPage.hasNext());
+    }
+
+    @Transactional
+    public void deleteProfile(String rawId) {
+        String slug = LinkedInUrlValidator.validateAndNormalizeSlug(rawId);
+        Alumni alumni = alumniRepository.findById(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("PROFILE_NOT_FOUND", "Profile not found"));
+
+        if (alumni.getStatus() == AlumniStatus.PROCESSING) {
+            throw new ConflictException(
+                    "PROFILE_PROCESSING",
+                    "Wait for this lookup to finish before deleting.");
+        }
+
+        outboxEventRepository.deleteByAggregateTypeAndAggregateId("ALUMNI", slug);
+        alumniRepository.delete(alumni);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminProfileListResponse listAdminProfiles() {
+        List<Alumni> alumniList = alumniRepository.findAll();
+        if (alumniList.isEmpty()) {
+            return new AdminProfileListResponse(
+                    List.of(),
+                    new AdminProfileCounts(0, 0, 0, 0, 0, 0, 0));
+        }
+
+        List<String> slugs = alumniList.stream().map(Alumni::getUrl).toList();
+        Map<String, List<PositionItem>> positionsBySlug = positionRepository
+                .findByAlumniUrlInOrderByCreatedAtDesc(slugs)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        p -> p.getAlumni().getUrl(),
+                        Collectors.mapping(
+                                p -> new PositionItem(
+                                        p.getCompany().getName(),
+                                        allowHttpsOnly(p.getCompany().getLogo()),
+                                        p.getPosition(),
+                                        p.isLatest()),
+                                Collectors.toList())));
+
+        Map<String, List<String>> notesBySlug = new HashMap<>();
+        for (Note note : noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(slugs)) {
+            notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
+        }
+
+        long scheduled = 0;
+        long pending = 0;
+        long processing = 0;
+        long finished = 0;
+        long failed = 0;
+        long needsReview = 0;
+
+        List<DetailedProfileResponse> items = new ArrayList<>(alumniList.size());
+        for (Alumni a : alumniList) {
+            switch (a.getStatus()) {
+                case SCHEDULED -> scheduled++;
+                case PENDING -> pending++;
+                case PROCESSING -> processing++;
+                case FINISHED -> finished++;
+                case FAILED -> failed++;
+            }
+            if (Boolean.FALSE.equals(a.getFilterMatched())) {
+                needsReview++;
+            }
+            items.add(new DetailedProfileResponse(
+                    a.getUrl(),
+                    a.getFullLinkedInUrl(),
+                    a.getName(),
+                    allowHttpsOnly(a.getProfilePic()),
+                    a.getEducation(),
+                    a.getYear(),
+                    a.getFilterMatched(),
+                    a.isFilterManualOverride(),
+                    a.getStatus(),
+                    a.getScheduled(),
+                    a.getError(),
+                    positionsBySlug.getOrDefault(a.getUrl(), List.of()),
+                    notesBySlug.getOrDefault(a.getUrl(), List.of()),
+                    a.getCreatedAt(),
+                    a.getUpdatedAt()));
+        }
+
+        AdminProfileCounts counts = new AdminProfileCounts(
+                alumniList.size(), scheduled, pending, processing, finished, failed, needsReview);
+        return new AdminProfileListResponse(items, counts);
+    }
+
+    @Transactional
+    public DetailedProfileResponse updateFilterOverride(String rawId, UpdateFilterRequest request) {
+        String slug = LinkedInUrlValidator.validateAndNormalizeSlug(rawId);
+        Alumni alumni = alumniRepository.findById(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("PROFILE_NOT_FOUND", "Profile not found"));
+
+        alumni.setFilterMatched(request.filterMatched());
+        if (request.year() != null) {
+            alumni.setYear(request.year());
+        }
+        boolean manual = request.manualOverride() != null
+                ? request.manualOverride()
+                : Boolean.TRUE.equals(request.filterMatched());
+        alumni.setFilterManualOverride(manual);
+        alumniRepository.save(alumni);
+        return getProfile(slug);
     }
 
     @Transactional(readOnly = true)
@@ -141,6 +256,7 @@ public class ProfileService {
                 alumni.getEducation(),
                 alumni.getYear(),
                 alumni.getFilterMatched(),
+                alumni.isFilterManualOverride(),
                 alumni.getStatus(),
                 alumni.getScheduled(),
                 alumni.getError(),

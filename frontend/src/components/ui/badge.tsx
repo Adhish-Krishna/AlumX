@@ -18,9 +18,9 @@ const statusStyles: Record<AlumniStatus, string> = {
 const statusLabels: Record<AlumniStatus, string> = {
   FINISHED: 'Finished',
   FAILED: 'Failed',
-  PROCESSING: 'Processing',
+  PROCESSING: 'Running',
   SCHEDULED: 'Scheduled',
-  PENDING: 'Pending',
+  PENDING: 'Queued',
 }
 
 export function StatusBadge({ status }: { status: AlumniStatus }) {

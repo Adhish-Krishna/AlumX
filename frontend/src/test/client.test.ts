@@ -14,7 +14,7 @@ describe('apiRequest CSRF bootstrap', () => {
   })
 
   it('fetches /auth/csrf before POST when XSRF-TOKEN cookie is missing', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input)
       if (url.endsWith('/auth/csrf')) {
         document.cookie = 'XSRF-TOKEN=fresh-csrf-token; path=/'
@@ -31,7 +31,7 @@ describe('apiRequest CSRF bootstrap', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/auth\/csrf$/)
-    const retryCallInit = fetchMock.mock.calls[1][1] as RequestInit
-    expect((retryCallInit.headers as Record<string, string>)['X-XSRF-TOKEN']).toBe('fresh-csrf-token')
+    const retryCallInit = fetchMock.mock.calls[1][1]
+    expect((retryCallInit?.headers as Record<string, string>)['X-XSRF-TOKEN']).toBe('fresh-csrf-token')
   })
 })

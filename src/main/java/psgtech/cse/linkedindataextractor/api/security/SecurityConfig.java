@@ -102,7 +102,7 @@ public class SecurityConfig {
         // Strict admin origin allowlist for all other endpoints
         CorsConfiguration adminCors = new CorsConfiguration();
         adminCors.setAllowedOrigins(properties.getAllowedOriginList());
-        adminCors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        adminCors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         adminCors.setAllowedHeaders(List.of("Content-Type", "Accept", "X-XSRF-TOKEN", "X-Bootstrap-Token"));
         adminCors.setAllowCredentials(true);
         source.registerCorsConfiguration("/**", adminCors);

@@ -1,25 +1,41 @@
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Plus, RefreshCw, Search } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+  UserCheck,
+} from 'lucide-react'
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/client'
-import { profilesApi } from '@/api/endpoints'
+import { accountsApi, profilesApi } from '@/api/endpoints'
+import { TableSkeleton } from '@/components/ui/app-loader'
 import { Pill, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { EmptyState } from '@/components/ui/empty-state'
+import { InfoTip } from '@/components/ui/info-tip'
 import { Input } from '@/components/ui/input'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { allowHttpsUrl, extractSlugFromProfileUrl } from '@/lib/linkedin'
+import { allowHttpsUrl } from '@/lib/linkedin'
 import { formatIst } from '@/lib/time'
 import type { AlumniStatus, DetailedProfileResponse } from '@/types/api'
 
-type StatusFilter = 'ALL' | AlumniStatus
+type TabFilter = 'ALL' | AlumniStatus | 'NEEDS_REVIEW'
 
-const STATUS_TABS: { value: StatusFilter; label: string }[] = [
+const STATUS_TABS: { value: TabFilter; label: string; tip?: string }[] = [
   { value: 'ALL', label: 'All' },
-  { value: 'SCHEDULED', label: 'Scheduled' },
-  { value: 'PENDING', label: 'Pending' },
-  { value: 'PROCESSING', label: 'Processing' },
+  { value: 'SCHEDULED', label: 'Scheduled', tip: 'Waiting for its scheduled lookup time.' },
+  { value: 'PENDING', label: 'Queued', tip: 'Waiting in line for an available LinkedIn account.' },
+  { value: 'PROCESSING', label: 'Running', tip: 'Currently fetching profile details.' },
   { value: 'FINISHED', label: 'Finished' },
   { value: 'FAILED', label: 'Failed' },
 ]
@@ -55,18 +71,194 @@ function getDisplayTimeIso(profile: DetailedProfileResponse): string {
     : profile.updatedAt
 }
 
+interface ProfileRowProps {
+  profile: DetailedProfileResponse
+  selected: boolean
+  retrying: boolean
+  approving: boolean
+  onSelect: (slug: string, checked: boolean) => void
+  onOpen: (profile: DetailedProfileResponse) => void
+  onRetry: (slug: string) => void
+  onApprove: (profile: DetailedProfileResponse) => void
+  onDelete: (profile: DetailedProfileResponse) => void
+}
+
+const ProfileRow = memo(function ProfileRow({
+  profile,
+  selected,
+  retrying,
+  approving,
+  onSelect,
+  onOpen,
+  onRetry,
+  onApprove,
+  onDelete,
+}: ProfileRowProps) {
+  const latest = profile.positions.find((p) => p.latest) ?? profile.positions[0]
+  const safePic = allowHttpsUrl(profile.profilePic)
+  const isFailed = profile.status === 'FAILED'
+  const isProcessing = profile.status === 'PROCESSING'
+  const isNotMatched = profile.filterMatched === false
+  const timeIso = getDisplayTimeIso(profile)
+
+  return (
+    <tr
+      onClick={() => onOpen(profile)}
+      className="group cursor-pointer border-b border-zinc-200 last:border-b-0 hover:bg-zinc-50 dark:border-[#27272A] dark:hover:bg-[#18181B]"
+    >
+      <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          disabled={!isFailed}
+          checked={selected}
+          onCheckedChange={(checked) => onSelect(profile.slug, checked === true)}
+          aria-label={`Select ${profile.slug}`}
+        />
+      </td>
+
+      <td className="px-4 py-3">
+        <div className="flex items-center gap-3">
+          {safePic ? (
+            <img
+              src={safePic}
+              alt={profile.name ?? profile.slug}
+              loading="lazy"
+              className="h-9 w-9 shrink-0 rounded-full border border-zinc-200 object-cover dark:border-[#27272A]"
+            />
+          ) : (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-zinc-200 bg-zinc-100 text-[11px] font-semibold text-zinc-600 dark:border-[#27272A] dark:bg-[#18181B] dark:text-zinc-300">
+              {initialsFor(profile.name, profile.slug)}
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="truncate text-xs font-medium text-zinc-950 dark:text-[#FAFAFA]">
+              {profile.name ?? 'Waiting for lookup'}
+            </div>
+            <a
+              href={profile.linkedInUrl}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-lime-700 hover:underline dark:text-lime-300"
+            >
+              @{profile.slug}
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          </div>
+        </div>
+      </td>
+
+      <td className="max-w-[220px] px-4 py-3">
+        {latest ? (
+          <div className="min-w-0">
+            <div className="truncate text-xs text-zinc-900 dark:text-[#FAFAFA]">{latest.position}</div>
+            <div className="truncate text-[11px] text-zinc-500 dark:text-[#A1A1AA]">{latest.companyName}</div>
+          </div>
+        ) : (
+          <span className="text-xs text-zinc-400 dark:text-[#71717A]">—</span>
+        )}
+      </td>
+
+      <td className="min-w-[160px] whitespace-nowrap px-4 py-3">
+        {profile.filterMatched === true ? (
+          <Pill variant="lime" className="gap-1 whitespace-nowrap tabular-nums">
+            {profile.filterManualOverride && <UserCheck className="h-3 w-3" />}
+            {profile.filterManualOverride ? 'Match · Manual' : 'Match'}
+            {profile.year ? ` · '${String(profile.year).slice(-2)}` : ''}
+          </Pill>
+        ) : isNotMatched ? (
+          <Pill variant="amber" className="whitespace-nowrap tabular-nums">
+            Not Matched{profile.year ? ` · '${String(profile.year).slice(-2)}` : ''}
+          </Pill>
+        ) : (
+          <span className="text-xs text-zinc-400 dark:text-[#71717A]">—</span>
+        )}
+      </td>
+
+      <td className="whitespace-nowrap px-4 py-3">
+        <StatusBadge status={profile.status} />
+      </td>
+
+      <td className="max-w-[180px] px-4 py-3">
+        {profile.error ? (
+          <span
+            title={profile.error}
+            className="inline-block max-w-full truncate rounded border border-red-200 bg-red-50 px-1.5 py-0.5 font-mono text-[11px] text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
+          >
+            {profile.error}
+          </span>
+        ) : (
+          <span className="text-xs text-zinc-400 dark:text-[#71717A]">—</span>
+        )}
+      </td>
+
+      <td
+        className="whitespace-nowrap px-4 py-3 text-xs text-zinc-500 tabular-nums dark:text-[#A1A1AA]"
+        title={timeIso}
+      >
+        {formatIst(timeIso)}
+      </td>
+
+      <td
+        className="sticky right-0 z-10 border-l border-zinc-200 bg-white px-4 py-3 text-right group-hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#111113] dark:group-hover:bg-[#18181B]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="inline-flex items-center justify-end gap-1.5">
+          {isFailed ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onRetry(profile.slug)}
+              disabled={retrying}
+            >
+              {retrying ? 'Retrying...' : 'Retry'}
+            </Button>
+          ) : isNotMatched ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onApprove(profile)}
+              disabled={approving}
+            >
+              <Check className="h-3.5 w-3.5" />
+              {approving ? 'Saving...' : 'Approve'}
+            </Button>
+          ) : null}
+          <Button
+            variant="destructiveGhost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={() => onDelete(profile)}
+            disabled={isProcessing}
+            aria-label={`Delete ${profile.name ?? profile.slug}`}
+            title={isProcessing ? 'Wait for lookup to finish before deleting' : 'Delete profile'}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </td>
+    </tr>
+  )
+})
+
 export function ProfilesPage() {
   const navigate = useNavigate()
   const [profiles, setProfiles] = useState<DetailedProfileResponse[]>([])
+  const [hasAccount, setHasAccount] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL')
+  const [statusFilter, setStatusFilter] = useState<TabFilter>('ALL')
   const [search, setSearch] = useState('')
+  const deferredSearch = useDeferredValue(search)
   const [selectedSlugs, setSelectedSlugs] = useState<Set<string>>(new Set())
   const [retryingSlug, setRetryingSlug] = useState<string | null>(null)
+  const [approvingSlug, setApprovingSlug] = useState<string | null>(null)
   const [bulkRetrying, setBulkRetrying] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [activeProfile, setActiveProfile] = useState<DetailedProfileResponse | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<DetailedProfileResponse | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [drawerYear, setDrawerYear] = useState('')
+  const [undoToast, setUndoToast] = useState<{ slug: string; name: string; prevYear: number | null } | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(25)
 
@@ -74,32 +266,14 @@ export function ProfilesPage() {
     setLoading(true)
     setError(null)
     try {
-      const publicList = []
-      let apiPage = 0
-      while (true) {
-        const pageItems = await profilesApi.listPublic(100, apiPage)
-        publicList.push(...pageItems)
-        if (pageItems.length < 100) break
-        apiPage += 1
+      const [res, accounts] = await Promise.all([
+        profilesApi.listAdmin(),
+        accountsApi.list().catch(() => null),
+      ])
+      setProfiles(res.items)
+      if (accounts !== null) {
+        setHasAccount(accounts.length > 0)
       }
-      const slugs = publicList
-        .map((p) => extractSlugFromProfileUrl(p['LinkedIn URL']))
-        .filter((s): s is string => s !== null)
-
-      const detailed: DetailedProfileResponse[] = []
-      const batchSize = 6
-      for (let i = 0; i < slugs.length; i += batchSize) {
-        const chunk = slugs.slice(i, i + batchSize)
-        const settled = await Promise.allSettled(
-          chunk.map((slug) => profilesApi.getDetailed(slug)),
-        )
-        for (const res of settled) {
-          if (res.status === 'fulfilled') {
-            detailed.push(res.value)
-          }
-        }
-      }
-      setProfiles(detailed)
       setSelectedSlugs(new Set())
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load profiles.')
@@ -112,26 +286,44 @@ export function ProfilesPage() {
     void loadProfiles()
   }, [loadProfiles])
 
+  useEffect(() => {
+    setDrawerYear(activeProfile?.year ? String(activeProfile.year) : '')
+  }, [activeProfile])
+
+  useEffect(() => {
+    if (!undoToast) return
+    const timer = window.setTimeout(() => setUndoToast(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [undoToast])
+
   const counts = useMemo(() => {
-    const map: Record<StatusFilter, number> = {
+    const map: Record<TabFilter, number> = {
       ALL: profiles.length,
       SCHEDULED: 0,
       PENDING: 0,
       PROCESSING: 0,
       FINISHED: 0,
       FAILED: 0,
+      NEEDS_REVIEW: 0,
     }
     for (const p of profiles) {
       map[p.status] += 1
+      if (p.filterMatched === false) {
+        map.NEEDS_REVIEW += 1
+      }
     }
     return map
   }, [profiles])
 
   const filteredProfiles = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = deferredSearch.trim().toLowerCase()
     return profiles
       .filter((p) => {
-        if (statusFilter !== 'ALL' && p.status !== statusFilter) return false
+        if (statusFilter === 'NEEDS_REVIEW') {
+          if (p.filterMatched !== false) return false
+        } else if (statusFilter !== 'ALL' && p.status !== statusFilter) {
+          return false
+        }
         if (!q) return true
         const latest = p.positions.find((pos) => pos.latest) ?? p.positions[0]
         return (
@@ -146,7 +338,7 @@ export function ProfilesPage() {
         const timeB = Date.parse(getDisplayTimeIso(b))
         return (Number.isNaN(timeA) ? 0 : timeA) - (Number.isNaN(timeB) ? 0 : timeB)
       })
-  }, [profiles, statusFilter, search])
+  }, [profiles, statusFilter, deferredSearch])
 
   const failedFiltered = useMemo(
     () => filteredProfiles.filter((p) => p.status === 'FAILED'),
@@ -166,32 +358,151 @@ export function ProfilesPage() {
   const endItem = Math.min(safePage * pageSize, totalItems)
   const pageNumbers = useMemo(() => getPageNumbers(safePage, totalPages), [safePage, totalPages])
 
-  const toggleSelect = (slug: string, checked: boolean) => {
+  const toggleSelect = useCallback((slug: string, checked: boolean) => {
     setSelectedSlugs((prev) => {
       const next = new Set(prev)
       if (checked) next.add(slug)
       else next.delete(slug)
       return next
     })
-  }
+  }, [])
 
   const selectAllFailed = () => {
     setSelectedSlugs(new Set(failedFiltered.map((p) => p.slug)))
   }
 
-  const handleRetrySingle = async (slug: string) => {
-    setRetryingSlug(slug)
-    try {
-      await profilesApi.retrySingle(slug)
-      await loadProfiles()
-      if (activeProfile?.slug === slug) {
-        const refreshed = await profilesApi.getDetailed(slug)
-        setActiveProfile(refreshed)
+  const handleRetrySingle = useCallback(
+    async (slug: string) => {
+      setRetryingSlug(slug)
+      try {
+        await profilesApi.retrySingle(slug)
+        await loadProfiles()
+        if (activeProfile?.slug === slug) {
+          const refreshed = await profilesApi.getDetailed(slug)
+          setActiveProfile(refreshed)
+        }
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Retry failed.')
+      } finally {
+        setRetryingSlug(null)
       }
+    },
+    [activeProfile, loadProfiles],
+  )
+
+  const applyFilterUpdate = useCallback(
+    async (
+      profile: DetailedProfileResponse,
+      filterMatched: boolean,
+      year: number | null,
+      manualOverride: boolean,
+      showUndo: boolean,
+    ) => {
+      setApprovingSlug(profile.slug)
+      setError(null)
+      const prevProfiles = profiles
+      const prevActive = activeProfile
+      const prevYear = profile.year
+
+      setProfiles((curr) =>
+        curr.map((p) =>
+          p.slug === profile.slug
+            ? { ...p, filterMatched, year: year ?? p.year, filterManualOverride: manualOverride }
+            : p,
+        ),
+      )
+      if (activeProfile?.slug === profile.slug) {
+        setActiveProfile({
+          ...activeProfile,
+          filterMatched,
+          year: year ?? activeProfile.year,
+          filterManualOverride: manualOverride,
+        })
+      }
+
+      try {
+        const updated = await profilesApi.updateFilter(profile.slug, {
+          filterMatched,
+          year: year ?? undefined,
+          manualOverride,
+        })
+        setProfiles((curr) => curr.map((p) => (p.slug === profile.slug ? updated : p)))
+        if (activeProfile?.slug === profile.slug) {
+          setActiveProfile(updated)
+        }
+        if (showUndo) {
+          setUndoToast({ slug: profile.slug, name: profile.name ?? profile.slug, prevYear })
+        }
+      } catch (err) {
+        setProfiles(prevProfiles)
+        setActiveProfile(prevActive)
+        setError(err instanceof ApiError ? err.message : 'Could not update match status.')
+      } finally {
+        setApprovingSlug(null)
+      }
+    },
+    [activeProfile, profiles],
+  )
+
+  const handleApproveFromRow = useCallback(
+    (profile: DetailedProfileResponse) => {
+      void applyFilterUpdate(profile, true, profile.year, true, true)
+    },
+    [applyFilterUpdate],
+  )
+
+  const handleUndoApprove = () => {
+    if (!undoToast) return
+    const target = profiles.find((p) => p.slug === undoToast.slug)
+    const { prevYear } = undoToast
+    setUndoToast(null)
+    if (target) {
+      void applyFilterUpdate(target, false, prevYear, false, false)
+    }
+  }
+
+  const handleApproveFromDrawer = () => {
+    if (!activeProfile) return
+    const trimmed = drawerYear.trim()
+    let parsedYear: number | null = activeProfile.year
+    if (trimmed) {
+      const n = Number(trimmed)
+      if (!Number.isInteger(n) || n < 1900 || n > 2100) {
+        setError('Graduation year must be between 1900 and 2100.')
+        return
+      }
+      parsedYear = n
+    }
+    void applyFilterUpdate(activeProfile, true, parsedYear, true, true)
+  }
+
+  const handleRevertFromDrawer = () => {
+    if (!activeProfile) return
+    void applyFilterUpdate(activeProfile, false, activeProfile.year, false, false)
+  }
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setError(null)
+    try {
+      await profilesApi.delete(deleteTarget.slug)
+      setProfiles((curr) => curr.filter((p) => p.slug !== deleteTarget.slug))
+      setSelectedSlugs((prev) => {
+        if (!prev.has(deleteTarget.slug)) return prev
+        const next = new Set(prev)
+        next.delete(deleteTarget.slug)
+        return next
+      })
+      if (activeProfile?.slug === deleteTarget.slug) {
+        setActiveProfile(null)
+      }
+      setDeleteTarget(null)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Retry failed.')
+      setError(err instanceof ApiError ? err.message : 'Failed to delete profile.')
+      setDeleteTarget(null)
     } finally {
-      setRetryingSlug(null)
+      setDeleting(false)
     }
   }
 
@@ -222,17 +533,40 @@ export function ProfilesPage() {
     }
   }
 
-  const hasActiveFilter = statusFilter !== 'ALL' || search.trim().length > 0
+  const hasSearch = search.trim().length > 0
 
   return (
-    <div className={selectedSlugs.size > 0 ? 'mx-auto max-w-6xl pb-20' : 'mx-auto max-w-6xl'}>
+    <div className={selectedSlugs.size > 0 || undoToast ? 'mx-auto max-w-6xl pb-20' : 'mx-auto max-w-6xl'}>
+      {hasAccount === false && (
+        <div className="mb-5 rounded-lg border border-lime-500/30 bg-lime-400/10 p-4 dark:border-lime-400/25 dark:bg-lime-400/5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                Get started in 2 quick steps
+              </h2>
+              <p className="mt-1 text-xs text-zinc-600 dark:text-[#A1A1AA]">
+                1. Connect a LinkedIn account (automatically set as your primary lookup account) · 2. Add alumni profile links.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button size="sm" onClick={() => navigate('/accounts')}>
+                Connect Account
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => navigate('/ingest')}>
+                Add Profiles
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
             Alumni Profiles
           </h1>
           <p className="mt-1 text-xs text-zinc-500 dark:text-[#A1A1AA]">
-            Monitor scrape status, inspect extracted experience, and retry failed profiles.
+            Track lookup progress, review unmatched profiles, and retry failed ones.
           </p>
         </div>
 
@@ -247,7 +581,7 @@ export function ProfilesPage() {
           </Button>
           <Button onClick={() => navigate('/ingest')}>
             <Plus className="h-3.5 w-3.5" />
-            Ingest
+            Add Profiles
           </Button>
         </div>
       </div>
@@ -255,7 +589,7 @@ export function ProfilesPage() {
       <Tabs
         value={statusFilter}
         onValueChange={(v) => {
-          setStatusFilter(v as StatusFilter)
+          setStatusFilter(v as TabFilter)
           setPage(1)
         }}
       >
@@ -263,6 +597,7 @@ export function ProfilesPage() {
           {STATUS_TABS.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>
               <span>{tab.label}</span>
+              {tab.tip && <InfoTip text={tab.tip} label={`About ${tab.label}`} />}
               <span
                 className={
                   tab.value === 'FAILED' && counts.FAILED > 0
@@ -274,6 +609,28 @@ export function ProfilesPage() {
               </span>
             </TabsTrigger>
           ))}
+
+          <span className="h-4 w-px shrink-0 bg-zinc-200 dark:bg-[#27272A]" aria-hidden="true" />
+
+          <TabsTrigger value="NEEDS_REVIEW">
+            {counts.NEEDS_REVIEW > 0 && (
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+            )}
+            <span>Needs Review</span>
+            <InfoTip
+              text="Profiles marked Not Matched by your filter rule. Review them and click Approve if they belong in your list."
+              label="About Needs Review"
+            />
+            <span
+              className={
+                counts.NEEDS_REVIEW > 0
+                  ? 'rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 tabular-nums dark:text-amber-400'
+                  : 'text-[11px] text-zinc-400 tabular-nums dark:text-[#71717A]'
+              }
+            >
+              {counts.NEEDS_REVIEW}
+            </span>
+          </TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -286,7 +643,7 @@ export function ProfilesPage() {
               setSearch(e.target.value)
               setPage(1)
             }}
-            placeholder="Search name, slug, or company..."
+            placeholder="Search name, LinkedIn ID, or company..."
             className="h-8 pl-8 text-xs"
           />
         </div>
@@ -317,8 +674,14 @@ export function ProfilesPage() {
               <th className="min-w-[200px] px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Latest Role
               </th>
-              <th className="min-w-[140px] whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
-                Filter
+              <th className="min-w-[160px] whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
+                <span className="inline-flex items-center gap-1">
+                  Match
+                  <InfoTip
+                    text="Checks whether this profile matches your rule in Settings. You can manually approve unmatched profiles."
+                    label="About Match column"
+                  />
+                </span>
               </th>
               <th className="whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Status
@@ -329,170 +692,81 @@ export function ProfilesPage() {
               <th className="whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Scheduled / Updated (IST)
               </th>
-              <th className="sticky right-0 z-10 w-24 border-l border-zinc-200 bg-white px-4 py-2.5 text-right text-[11px] font-medium text-zinc-500 dark:border-[#27272A] dark:bg-[#111113] dark:text-[#71717A]">
+              <th className="sticky right-0 z-10 w-28 border-l border-zinc-200 bg-white px-4 py-2.5 text-right text-[11px] font-medium text-zinc-500 dark:border-[#27272A] dark:bg-[#111113] dark:text-[#71717A]">
                 Actions
               </th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr>
-                <td colSpan={8} className="px-4 py-10 text-center text-xs text-zinc-500 dark:text-[#71717A]">
-                  Loading profiles...
-                </td>
-              </tr>
+              <TableSkeleton rows={6} cols={8} />
             ) : filteredProfiles.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-12 text-center">
-                  <div className="text-xs text-zinc-500 dark:text-[#71717A]">
-                    {hasActiveFilter ? 'No profiles match your current filter.' : 'No profiles ingested yet.'}
-                  </div>
-                  <div className="mt-3">
-                    {hasActiveFilter ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          setStatusFilter('ALL')
-                          setSearch('')
-                        }}
-                      >
-                        Clear filters
-                      </Button>
-                    ) : (
-                      <Button size="sm" onClick={() => navigate('/ingest')}>
-                        + Ingest Profiles
-                      </Button>
-                    )}
-                  </div>
+                <td colSpan={8} className="p-0">
+                  {hasSearch ? (
+                    <EmptyState
+                      illustration="search"
+                      title="No profiles match your search"
+                      description="Try a different name, LinkedIn ID, or company."
+                      action={
+                        <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+                          Clear search
+                        </Button>
+                      }
+                    />
+                  ) : statusFilter === 'NEEDS_REVIEW' ? (
+                    <EmptyState
+                      illustration="needs-review"
+                      title="All caught up"
+                      description="No profiles are waiting for manual review."
+                    />
+                  ) : statusFilter === 'FAILED' ? (
+                    <EmptyState
+                      illustration="failed"
+                      title="No failed lookups"
+                      description="Everything completed or is still in the queue."
+                    />
+                  ) : statusFilter !== 'ALL' ? (
+                    <EmptyState
+                      illustration="search"
+                      title="Nothing in this tab yet"
+                      description="Try switching back to All to view your other profiles."
+                      action={
+                        <Button variant="outline" size="sm" onClick={() => setStatusFilter('ALL')}>
+                          View All
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <EmptyState
+                      illustration="profiles"
+                      title="No alumni profiles yet"
+                      description="Add LinkedIn links or upload a CSV to start collecting profiles."
+                      action={
+                        <Button size="sm" onClick={() => navigate('/ingest')}>
+                          <Plus className="h-3.5 w-3.5" />
+                          Add Profiles
+                        </Button>
+                      }
+                    />
+                  )}
                 </td>
               </tr>
             ) : (
-              paginatedProfiles.map((profile) => {
-                const latest = profile.positions.find((p) => p.latest) ?? profile.positions[0]
-                const safePic = allowHttpsUrl(profile.profilePic)
-                const isFailed = profile.status === 'FAILED'
-                const timeIso = getDisplayTimeIso(profile)
-
-                return (
-                  <tr
-                    key={profile.slug}
-                    onClick={() => setActiveProfile(profile)}
-                    className="group cursor-pointer border-b border-zinc-200 last:border-b-0 hover:bg-zinc-50 dark:border-[#27272A] dark:hover:bg-[#18181B]"
-                  >
-                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      <Checkbox
-                        disabled={!isFailed}
-                        checked={selectedSlugs.has(profile.slug)}
-                        onCheckedChange={(checked) => toggleSelect(profile.slug, checked === true)}
-                        aria-label={`Select ${profile.slug}`}
-                      />
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        {safePic ? (
-                          <img
-                            src={safePic}
-                            alt={profile.name ?? profile.slug}
-                            className="h-9 w-9 shrink-0 rounded-full border border-zinc-200 object-cover dark:border-[#27272A]"
-                          />
-                        ) : (
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-zinc-200 bg-zinc-100 text-[11px] font-semibold text-zinc-600 dark:border-[#27272A] dark:bg-[#18181B] dark:text-zinc-300">
-                            {initialsFor(profile.name, profile.slug)}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-medium text-zinc-950 dark:text-[#FAFAFA]">
-                            {profile.name ?? 'Pending scrape'}
-                          </div>
-                          <a
-                            href={profile.linkedInUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 font-mono text-[11px] text-lime-700 hover:underline dark:text-lime-400"
-                          >
-                            @{profile.slug}
-                            <ExternalLink className="h-2.5 w-2.5" />
-                          </a>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="max-w-[220px] px-4 py-3">
-                      {latest ? (
-                        <div className="min-w-0">
-                          <div className="truncate text-xs text-zinc-900 dark:text-[#FAFAFA]">
-                            {latest.position}
-                          </div>
-                          <div className="truncate text-[11px] text-zinc-500 dark:text-[#A1A1AA]">
-                            {latest.companyName}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-xs text-zinc-400 dark:text-[#71717A]">—</span>
-                      )}
-                    </td>
-
-                    <td className="min-w-[140px] whitespace-nowrap px-4 py-3">
-                      {profile.filterMatched === true ? (
-                        <Pill variant="lime" className="whitespace-nowrap tabular-nums">
-                          Match{profile.year ? ` · '${String(profile.year).slice(-2)}` : ''}
-                        </Pill>
-                      ) : profile.filterMatched === false ? (
-                        <Pill variant="neutral" className="whitespace-nowrap tabular-nums">
-                          No match{profile.year ? ` · '${String(profile.year).slice(-2)}` : ''}
-                        </Pill>
-                      ) : (
-                        <span className="text-xs text-zinc-400 dark:text-[#71717A]">—</span>
-                      )}
-                    </td>
-
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <StatusBadge status={profile.status} />
-                    </td>
-
-                    <td className="max-w-[180px] px-4 py-3">
-                      {profile.error ? (
-                        <span
-                          title={profile.error}
-                          className="inline-block max-w-full truncate rounded border border-red-200 bg-red-50 px-1.5 py-0.5 font-mono text-[11px] text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-                        >
-                          {profile.error}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-zinc-400 dark:text-[#71717A]">—</span>
-                      )}
-                    </td>
-
-                    <td
-                      className="whitespace-nowrap px-4 py-3 text-xs text-zinc-500 tabular-nums dark:text-[#A1A1AA]"
-                      title={timeIso}
-                    >
-                      {formatIst(timeIso)}
-                    </td>
-
-                    <td
-                      className="sticky right-0 z-10 border-l border-zinc-200 bg-white px-4 py-3 text-right group-hover:bg-zinc-50 dark:border-[#27272A] dark:bg-[#111113] dark:group-hover:bg-[#18181B]"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {isFailed ? (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => void handleRetrySingle(profile.slug)}
-                          disabled={retryingSlug === profile.slug}
-                        >
-                          {retryingSlug === profile.slug ? 'Retrying...' : 'Retry'}
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-zinc-400 dark:text-[#71717A]">—</span>
-                      )}
-                    </td>
-                  </tr>
-                )
-              })
+              paginatedProfiles.map((profile) => (
+                <ProfileRow
+                  key={profile.slug}
+                  profile={profile}
+                  selected={selectedSlugs.has(profile.slug)}
+                  retrying={retryingSlug === profile.slug}
+                  approving={approvingSlug === profile.slug}
+                  onSelect={toggleSelect}
+                  onOpen={setActiveProfile}
+                  onRetry={handleRetrySingle}
+                  onApprove={handleApproveFromRow}
+                  onDelete={setDeleteTarget}
+                />
+              ))
             )}
           </tbody>
         </table>
@@ -515,7 +789,7 @@ export function ProfilesPage() {
                   setPageSize(Number(e.target.value))
                   setPage(1)
                 }}
-                className="h-7 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900 outline-none focus:border-lime-500 dark:border-[#27272A] dark:bg-[#111113] dark:text-[#FAFAFA] dark:focus:border-lime-400"
+                className="h-7 rounded-md border border-zinc-200 bg-white px-2 text-xs text-zinc-900 outline-none focus:border-lime-600 dark:border-[#27272A] dark:bg-[#111113] dark:text-[#FAFAFA] dark:focus:border-lime-400"
               >
                 {PAGE_SIZE_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
@@ -578,7 +852,7 @@ export function ProfilesPage() {
       )}
 
       {selectedSlugs.size > 0 && (
-        <div className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 dark:border-[#3F3F46] dark:bg-[#1F1F23]">
+        <div className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-4 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 shadow-lg dark:border-[#3F3F46] dark:bg-[#1F1F23]">
           <span className="text-xs font-medium text-zinc-800 tabular-nums dark:text-[#FAFAFA]">
             {selectedSlugs.size} failed {selectedSlugs.size === 1 ? 'profile' : 'profiles'} selected
           </span>
@@ -598,6 +872,19 @@ export function ProfilesPage() {
         </div>
       )}
 
+      {undoToast && selectedSlugs.size === 0 && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-xs text-zinc-800 shadow-lg dark:border-[#3F3F46] dark:bg-[#1F1F23] dark:text-[#FAFAFA]"
+        >
+          <span>Approved <strong>{undoToast.name}</strong> as a match.</span>
+          <Button variant="outline" size="sm" onClick={handleUndoApprove}>
+            <RotateCcw className="h-3 w-3" />
+            Undo
+          </Button>
+        </div>
+      )}
+
       <Sheet open={activeProfile !== null} onOpenChange={(open) => !open && setActiveProfile(null)}>
         {activeProfile && (
           <SheetContent
@@ -609,13 +896,15 @@ export function ProfilesPage() {
                 <div className="flex items-center gap-2">
                   <StatusBadge status={activeProfile.status} />
                   {activeProfile.filterMatched === true && (
-                    <Pill variant="lime">
-                      Filter: Match{activeProfile.year ? ` · ${activeProfile.year}` : ''}
+                    <Pill variant="lime" className="gap-1">
+                      {activeProfile.filterManualOverride && <UserCheck className="h-3 w-3" />}
+                      {activeProfile.filterManualOverride ? 'Match · Manual' : 'Match'}
+                      {activeProfile.year ? ` · ${activeProfile.year}` : ''}
                     </Pill>
                   )}
                   {activeProfile.filterMatched === false && (
-                    <Pill variant="neutral">
-                      Filter: No match{activeProfile.year ? ` · ${activeProfile.year}` : ''}
+                    <Pill variant="amber">
+                      Not Matched{activeProfile.year ? ` · ${activeProfile.year}` : ''}
                     </Pill>
                   )}
                 </div>
@@ -629,6 +918,62 @@ export function ProfilesPage() {
                   </Button>
                 )}
               </div>
+
+              {activeProfile.filterMatched === false && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 p-3 dark:border-amber-500/25 dark:bg-amber-500/10">
+                  <div className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    Needs review
+                  </div>
+                  <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                    This profile did not match your automatic filter rule. Review the education details below and approve it if it belongs in your list.
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-end gap-2">
+                    <div className="w-28">
+                      <label
+                        htmlFor="drawer-year"
+                        className="mb-1 block text-[10px] font-medium text-amber-800 dark:text-amber-300"
+                      >
+                        Year (optional)
+                      </label>
+                      <Input
+                        id="drawer-year"
+                        type="number"
+                        min={1900}
+                        max={2100}
+                        value={drawerYear}
+                        onChange={(e) => setDrawerYear(e.target.value)}
+                        placeholder="e.g. 2024"
+                        className="h-8 bg-white text-xs dark:bg-[#111113]"
+                      />
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={handleApproveFromDrawer}
+                      disabled={approvingSlug === activeProfile.slug}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      {approvingSlug === activeProfile.slug ? 'Approving...' : 'Approve as Match'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {activeProfile.filterMatched === true && activeProfile.filterManualOverride && (
+                <div className="flex items-center justify-between gap-2 rounded-md border border-lime-500/30 bg-lime-400/10 px-3 py-2 text-xs text-lime-800 dark:border-lime-400/25 dark:bg-lime-400/5 dark:text-lime-300">
+                  <span className="inline-flex items-center gap-1.5">
+                    <UserCheck className="h-3.5 w-3.5" />
+                    Manually approved as match
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRevertFromDrawer}
+                    disabled={approvingSlug === activeProfile.slug}
+                    className="font-medium underline underline-offset-2 hover:opacity-80 cursor-pointer"
+                  >
+                    Revert
+                  </button>
+                </div>
+              )}
 
               {activeProfile.error && (
                 <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400">
@@ -689,15 +1034,42 @@ export function ProfilesPage() {
                 </div>
               )}
 
-              <div className="border-t border-zinc-200 pt-3 text-[11px] text-zinc-500 tabular-nums dark:border-[#27272A] dark:text-[#71717A]">
-                <div>Created: {formatIst(activeProfile.createdAt)}</div>
-                <div>Updated: {formatIst(activeProfile.updatedAt)}</div>
-                {activeProfile.scheduled && <div>Scheduled: {formatIst(activeProfile.scheduled)}</div>}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-3 dark:border-[#27272A]">
+                <div className="text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
+                  <div>Created: {formatIst(activeProfile.createdAt)}</div>
+                  <div>Updated: {formatIst(activeProfile.updatedAt)}</div>
+                  {activeProfile.scheduled && <div>Scheduled: {formatIst(activeProfile.scheduled)}</div>}
+                </div>
+                <Button
+                  variant="destructiveGhost"
+                  size="sm"
+                  onClick={() => setDeleteTarget(activeProfile)}
+                  disabled={activeProfile.status === 'PROCESSING'}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Profile
+                </Button>
               </div>
             </div>
           </SheetContent>
         )}
       </Sheet>
+
+      <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
+        <DialogContent
+          title="Delete Alumni Profile"
+          description={`This permanently removes "${deleteTarget?.name ?? deleteTarget?.slug ?? ''}" along with its positions and notes from the database.`}
+        >
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeleteTarget(null)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={() => void handleConfirmDelete()} disabled={deleting}>
+              {deleting ? 'Deleting...' : 'Delete Profile'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

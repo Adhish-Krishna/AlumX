@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client'
 import { ingestApi } from '@/api/endpoints'
 import { Pill } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { InfoTip } from '@/components/ui/info-tip'
 import { Input, Textarea } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -143,11 +144,17 @@ export function IngestPage() {
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-5">
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
-          Ingest Profiles
-        </h1>
+        <div className="flex items-center gap-1.5">
+          <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
+            Add Profiles
+          </h1>
+          <InfoTip
+            text="Paste LinkedIn profile links or upload a CSV to queue them for lookup. Duplicates are skipped automatically."
+            label="About Add Profiles"
+          />
+        </div>
         <p className="mt-1 text-xs text-zinc-500 dark:text-[#A1A1AA]">
-          Add LinkedIn profile URLs individually, in batch, or via CSV.
+          Queue alumni LinkedIn profiles one at a time, as a list, or from a CSV file.
         </p>
       </div>
 
@@ -166,9 +173,9 @@ export function IngestPage() {
       >
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="px-5">
-            <TabsTrigger value="single">Single URL</TabsTrigger>
-            <TabsTrigger value="batch">Batch URLs</TabsTrigger>
-            <TabsTrigger value="csv">CSV Upload</TabsTrigger>
+            <TabsTrigger value="single">Single Link</TabsTrigger>
+            <TabsTrigger value="batch">Paste List</TabsTrigger>
+            <TabsTrigger value="csv">Upload CSV</TabsTrigger>
           </TabsList>
 
           <div className="p-5">

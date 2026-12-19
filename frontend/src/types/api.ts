@@ -36,6 +36,14 @@ export interface PublicAlumniProfileResponse {
   notes: string[]
 }
 
+export interface PublicProfilePageResponse {
+  items: PublicAlumniProfileResponse[]
+  page: number
+  limit: number
+  total: number
+  hasNext: boolean
+}
+
 export interface PositionItem {
   companyName: string
   companyLogo: string | null
@@ -51,6 +59,7 @@ export interface DetailedProfileResponse {
   education: string | null
   year: number | null
   filterMatched: boolean | null
+  filterManualOverride: boolean
   status: AlumniStatus
   scheduled: string | null
   error: string | null
@@ -58,6 +67,27 @@ export interface DetailedProfileResponse {
   notes: string[]
   createdAt: string
   updatedAt: string
+}
+
+export interface AdminProfileCounts {
+  all: number
+  scheduled: number
+  pending: number
+  processing: number
+  finished: number
+  failed: number
+  needsReview: number
+}
+
+export interface AdminProfileListResponse {
+  items: DetailedProfileResponse[]
+  counts: AdminProfileCounts
+}
+
+export interface UpdateFilterRequest {
+  filterMatched: boolean
+  year?: number | null
+  manualOverride?: boolean
 }
 
 export interface BulkRetryRequest {

@@ -11,9 +11,10 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { notificationsApi } from '@/api/endpoints'
+import { motion } from 'motion/react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { NavLink, useNavigate } from 'react-router-dom'
+import { accountsApi, notificationsApi } from '@/api/endpoints'
 import { BrandLogo } from '@/components/ui/BrandLogo'
 import { BrandWordmark } from '@/components/ui/BrandWordmark'
 import { Switch } from '@/components/ui/switch'
@@ -23,44 +24,105 @@ import { cn } from '@/lib/utils'
 
 const navItems = [
   { to: '/profiles', label: 'Profiles', icon: Users },
-  { to: '/ingest', label: 'Ingest', icon: PlusCircle },
+  { to: '/ingest', label: 'Add Profiles', icon: PlusCircle },
   { to: '/accounts', label: 'Accounts', icon: UserCheck },
-  { to: '/routing', label: 'Fallback Routing', icon: GitBranch },
+  { to: '/routing', label: 'Account Order', icon: GitBranch },
   { to: '/notifications', label: 'Notifications', icon: Bell },
 ]
 
+function AnimatedNavItem({
+  to,
+  label,
+  icon: Icon,
+  onClick,
+  badge,
+}: {
+  to: string
+  label: string
+  icon: typeof Users
+  onClick: () => void
+  badge?: ReactNode
+}) {
+  return (
+    <NavLink
+      to={to}
+      onClick={onClick}
+      className={({ isActive }) =>
+        cn(
+          'relative flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition-colors',
+          isActive
+            ? 'text-zinc-950 dark:text-[#FAFAFA]'
+            : 'text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-950 dark:text-[#A1A1AA] dark:hover:bg-[#18181B]/70 dark:hover:text-[#FAFAFA]',
+        )
+      }
+    >
+      {({ isActive }) => (
+        <>
+          {isActive && (
+            <>
+              <motion.span
+                layoutId="sidebar-active-pill"
+                aria-hidden="true"
+                className="absolute inset-0 rounded-md bg-white shadow-xs dark:bg-[#18181B]"
+                transition={{ type: 'spring', stiffness: 480, damping: 36, mass: 0.8 }}
+              />
+              <motion.span
+                layoutId="sidebar-active-bar"
+                aria-hidden="true"
+                className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-lime-600 dark:bg-lime-400"
+                transition={{ type: 'spring', stiffness: 480, damping: 36, mass: 0.8 }}
+              />
+            </>
+          )}
+          <Icon className="relative z-10 h-4 w-4 shrink-0" />
+          <span className="relative z-10 flex-1">{label}</span>
+          {badge && <span className="relative z-10">{badge}</span>}
+        </>
+      )}
+    </NavLink>
+  )
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme, toggleTheme } = useTheme()
-  const { username, logout } = useAuth()
+  const { logout } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [needsAccountSetup, setNeedsAccountSetup] = useState(false)
 
-  useEffect(() => {
-    let active = true
+  const refreshUnread = useCallback(() => {
     notificationsApi
       .list()
-      .then((list) => {
-        if (active) {
-          setUnreadCount(list.filter((n) => !n.read).length)
-        }
-      })
+      .then((list) => setUnreadCount(list.filter((n) => !n.read).length))
       .catch(() => {
         // Ignore transient fetch errors in nav badge
       })
+  }, [])
+
+  const refreshAccountsStatus = useCallback(() => {
+    accountsApi
+      .list()
+      .then((list) => setNeedsAccountSetup(list.length === 0))
+      .catch(() => {
+        // Ignore transient fetch errors
+      })
+  }, [])
+
+  useEffect(() => {
+    refreshUnread()
+    refreshAccountsStatus()
+    window.addEventListener('alumx:notifications-updated', refreshUnread)
+    window.addEventListener('alumx:accounts-updated', refreshAccountsStatus)
     return () => {
-      active = false
+      window.removeEventListener('alumx:notifications-updated', refreshUnread)
+      window.removeEventListener('alumx:accounts-updated', refreshAccountsStatus)
     }
-  }, [location.pathname])
+  }, [refreshUnread, refreshAccountsStatus])
 
   const handleLogout = async () => {
     await logout()
     navigate('/login', { replace: true })
-  }
-
-  const handleNavigation = (route: string) => {
-    navigate(route);
   }
 
   const sidebarContent = (
@@ -82,33 +144,32 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
 
         <nav className="space-y-1">
-          {navItems.map(({ to, label, icon: Icon }) => (
-            <NavLink
+          {navItems.map(({ to, label, icon }) => (
+            <AnimatedNavItem
               key={to}
               to={to}
+              label={label}
+              icon={icon}
               onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition-colors',
-                  isActive
-                    ? ' bg-white text-zinc-950 dark:bg-[#18181B] dark:text-[#FAFAFA]'
-                    : 'border-transparent text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-950 dark:text-[#A1A1AA] dark:hover:bg-[#18181B]/70 dark:hover:text-[#FAFAFA]',
-                )
+              badge={
+                to === '/accounts' && needsAccountSetup ? (
+                  <span
+                    className="block h-2 w-2 rounded-full bg-amber-500 dark:bg-lime-400"
+                    title="Connect your first LinkedIn account"
+                    aria-label="Account setup recommended"
+                  />
+                ) : to === '/notifications' && unreadCount > 0 ? (
+                  <span className="rounded-full bg-red-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 tabular-nums dark:text-red-400">
+                    {unreadCount}
+                  </span>
+                ) : undefined
               }
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="flex-1">{label}</span>
-              {to === '/notifications' && unreadCount > 0 && (
-                <span className="rounded-full bg-red-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 tabular-nums dark:text-red-400">
-                  {unreadCount}
-                </span>
-              )}
-            </NavLink>
+            />
           ))}
         </nav>
       </div>
 
-      <div className="space-y-2 border-t border-zinc-200 pt-3 dark:border-[#27272A]">
+      <div className="space-y-1.5 border-t border-zinc-200 pt-3 dark:border-[#27272A]">
         <div className="flex items-center justify-between px-2.5 py-1">
           <span className="flex items-center gap-2 text-xs text-zinc-600 dark:text-[#A1A1AA]">
             {theme === 'dark' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
@@ -120,14 +181,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             aria-label="Toggle dark mode"
           />
         </div>
-        <button
-          type="button"
-          onClick={()=>handleNavigation('/settings')}
-          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-200/60 hover:text-zinc-950 dark:text-[#A1A1AA] dark:hover:bg-[#18181B] dark:hover:text-[#FAFAFA] cursor-pointer"
-        >
-          <Settings className="h-4 w-4 shrink-0" />
-          <span>Settings</span>
-        </button>
+        <AnimatedNavItem
+          to="/settings"
+          label="Settings"
+          icon={Settings}
+          onClick={() => setMobileOpen(false)}
+        />
         <button
           type="button"
           onClick={handleLogout}
