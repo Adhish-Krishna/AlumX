@@ -14,7 +14,7 @@ public final class SettingsDtos {
             @NotEmpty(message = "Settings map must not be empty")
             @Size(max = 50, message = "Too many settings keys")
             Map<@NotBlank(message = "Setting key must not be blank") @Size(max = 100) String,
-                    @NotBlank(message = "Setting value must not be blank") @Size(max = 100) String> settings) {
+                    @Size(max = 8192) String> settings) {
     }
 
     public record SettingsResponse(Map<String, String> settings) {

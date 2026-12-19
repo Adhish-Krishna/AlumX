@@ -43,19 +43,17 @@ class VoyagerNormalizerAndExtractorTest {
     }
 
     @Test
-    void detectsPsgCseAndGraduationYearFromEducationEntries() {
+    void summarizesEducationAndGraduationYearFromEducationEntries() {
         List<EducationEntry> entries = List.of(
                 new EducationEntry("PSG College of Technology", "B.E.", "Computer Science and Engineering", 2020, 2024),
                 new EducationEntry("Some High School", "HSC", "Science", 2018, 2020));
 
         EducationSummary summary = VoyagerExtractor.summarizeEducation(entries);
-        assertThat(summary.psgCse()).isTrue();
         assertThat(summary.graduationYear()).isEqualTo(2024);
         assertThat(summary.summary()).contains("PSG College of Technology");
 
         EducationSummary nonPsg = VoyagerExtractor.summarizeEducation(List.of(
                 new EducationEntry("Other University", "B.Tech", "Information Technology", 2019, 2023)));
-        assertThat(nonPsg.psgCse()).isFalse();
         assertThat(nonPsg.graduationYear()).isEqualTo(2023);
     }
 

@@ -4,12 +4,13 @@ import java.util.Arrays;
 import java.util.Optional;
 
 /**
- * Allowlisted dynamic settings keys and their valid integer bounds.
+ * Allowlisted dynamic settings keys and their validation rules.
  */
 public enum SettingKey {
 
     INTER_REQUEST_INTERVAL_SECONDS("inter_request_interval_seconds", 1, 86400, "30"),
-    MAX_PROFILE_RETRIES("max_profile_retries", 0, 100, "1");
+    MAX_PROFILE_RETRIES("max_profile_retries", 0, 100, "1"),
+    PROFILE_FILTER("profile_filter", 0, 0, "");
 
     private final String keyName;
     private final int minValue;
@@ -48,7 +49,21 @@ public enum SettingKey {
                 .findFirst();
     }
 
+    public void validate(String rawValue) {
+        if (this == PROFILE_FILTER) {
+            if (rawValue == null || rawValue.isBlank()) {
+                return;
+            }
+            ProfileFilter.parseAndValidate(rawValue);
+            return;
+        }
+        parseAndValidate(rawValue);
+    }
+
     public int parseAndValidate(String rawValue) {
+        if (this == PROFILE_FILTER) {
+            throw new IllegalArgumentException("Setting '" + keyName + "' is not an integer setting");
+        }
         if (rawValue == null || rawValue.isBlank()) {
             throw new IllegalArgumentException("Value for setting '" + keyName + "' must not be blank");
         }

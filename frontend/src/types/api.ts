@@ -30,8 +30,8 @@ export interface PublicAlumniProfileResponse {
   'Latest Company': string | null
   'Latest Position': string | null
   Education: string | null
-  'PSG CSE': boolean | null
-  'PSG Year': number | null
+  Filter: boolean | null
+  Year: number | null
   'LinkedIn URL': string
   notes: string[]
 }
@@ -50,7 +50,7 @@ export interface DetailedProfileResponse {
   profilePic: string | null
   education: string | null
   year: number | null
-  psgCse: boolean | null
+  filterMatched: boolean | null
   status: AlumniStatus
   scheduled: string | null
   error: string | null
@@ -168,4 +168,38 @@ export interface SettingsResponse {
 
 export interface EditSettingsRequest {
   settings: Record<string, string>
+}
+
+export type FilterLogic = 'AND' | 'OR'
+
+export type FilterField =
+  | 'SCHOOL'
+  | 'DEGREE'
+  | 'FIELD_OF_STUDY'
+  | 'EDUCATION'
+  | 'COMPANY'
+  | 'POSITION'
+  | 'NAME'
+  | 'YEAR'
+
+export type FilterOperator =
+  | 'CONTAINS'
+  | 'NOT_CONTAINS'
+  | 'EQUALS'
+  | 'REGEX'
+  | 'LTE'
+  | 'GTE'
+  | 'LT'
+  | 'GT'
+  | 'EQ'
+
+export interface FilterCondition {
+  field: FilterField
+  operator: FilterOperator
+  value: string
+}
+
+export interface ProfileFilter {
+  logic: FilterLogic
+  conditions: FilterCondition[]
 }

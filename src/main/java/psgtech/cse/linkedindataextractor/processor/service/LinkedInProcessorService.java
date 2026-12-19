@@ -124,7 +124,10 @@ public class LinkedInProcessorService {
             try {
                 LinkedInSession session = decryptSession(account);
                 ExtractedProfile extracted = profileFetcher.fetch(username, session);
-                publishSuccess(username, extracted);
+                ProfileFilterEvaluator.EvaluationResult eval = settingsCacheService.getProfileFilter()
+                        .map(filter -> ProfileFilterEvaluator.evaluateWithYear(filter, extracted))
+                        .orElse(new ProfileFilterEvaluator.EvaluationResult(null, extracted.graduationYear()));
+                publishSuccess(username, extracted, eval.matched(), eval.year());
                 return ProcessOutcome.SUCCEEDED;
             } catch (LinkedInRateLimitedException ex) {
                 lastError = ex.getErrorCode();
@@ -167,15 +170,15 @@ public class LinkedInProcessorService {
         return LinkedInSession.fromAccount(cookie, userAgent);
     }
 
-    private void publishSuccess(String username, ExtractedProfile profile) {
+    private void publishSuccess(String username, ExtractedProfile profile, Boolean filterMatched, Integer year) {
         Map<String, String> payload = new LinkedHashMap<>();
         payload.put("username", username);
         payload.put("success", "true");
         if (profile.fullName() != null) payload.put("name", profile.fullName());
         if (profile.profilePic() != null) payload.put("profilePic", profile.profilePic());
         if (profile.educationSummary() != null) payload.put("education", profile.educationSummary());
-        if (profile.graduationYear() != null) payload.put("year", String.valueOf(profile.graduationYear()));
-        payload.put("psgCse", String.valueOf(profile.psgCse()));
+        if (year != null) payload.put("year", String.valueOf(year));
+        if (filterMatched != null) payload.put("filterMatched", String.valueOf(filterMatched));
 
         List<ScrapeResult.CompanyResult> positions = profile.positions().stream()
                 .map(p -> new ScrapeResult.CompanyResult(p.company(), p.logo(), p.title(), p.latest()))

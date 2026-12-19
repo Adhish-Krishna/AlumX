@@ -318,7 +318,7 @@ export function ProfilesPage() {
                 Latest Role
               </th>
               <th className="min-w-[140px] whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
-                PSG CSE
+                Filter
               </th>
               <th className="whitespace-nowrap px-4 py-2.5 text-[11px] font-medium text-zinc-500 dark:text-[#71717A]">
                 Status
@@ -436,9 +436,13 @@ export function ProfilesPage() {
                     </td>
 
                     <td className="min-w-[140px] whitespace-nowrap px-4 py-3">
-                      {profile.psgCse ? (
+                      {profile.filterMatched === true ? (
                         <Pill variant="lime" className="whitespace-nowrap tabular-nums">
-                          PSG CSE{profile.year ? ` · '${String(profile.year).slice(-2)}` : ''}
+                          Match{profile.year ? ` · '${String(profile.year).slice(-2)}` : ''}
+                        </Pill>
+                      ) : profile.filterMatched === false ? (
+                        <Pill variant="neutral" className="whitespace-nowrap tabular-nums">
+                          No match{profile.year ? ` · '${String(profile.year).slice(-2)}` : ''}
                         </Pill>
                       ) : (
                         <span className="text-xs text-zinc-400 dark:text-[#71717A]">—</span>
@@ -604,9 +608,14 @@ export function ProfilesPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <StatusBadge status={activeProfile.status} />
-                  {activeProfile.psgCse && (
-                    <Pill variant="blue">
-                      PSG CSE{activeProfile.year ? ` · ${activeProfile.year}` : ''}
+                  {activeProfile.filterMatched === true && (
+                    <Pill variant="lime">
+                      Filter: Match{activeProfile.year ? ` · ${activeProfile.year}` : ''}
+                    </Pill>
+                  )}
+                  {activeProfile.filterMatched === false && (
+                    <Pill variant="neutral">
+                      Filter: No match{activeProfile.year ? ` · ${activeProfile.year}` : ''}
                     </Pill>
                   )}
                 </div>

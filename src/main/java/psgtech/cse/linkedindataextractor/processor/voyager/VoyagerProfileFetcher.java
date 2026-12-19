@@ -112,8 +112,9 @@ public class VoyagerProfileFetcher {
                 topCard.profilePic(),
                 eduSummary.summary(),
                 eduSummary.graduationYear(),
-                eduSummary.psgCse(),
-                positions);
+                null,
+                positions,
+                educations);
     }
 
     private Map<String, Object> fetchProfileView(String publicIdentifier, LinkedInSession session) {

@@ -2,6 +2,7 @@ package psgtech.cse.linkedindataextractor.core.settings;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -51,6 +52,13 @@ public class SettingsCacheService {
                 SettingKey.MAX_PROFILE_RETRIES.getKeyName(),
                 SettingKey.MAX_PROFILE_RETRIES.getDefaultValue());
         return SettingKey.MAX_PROFILE_RETRIES.parseAndValidate(raw);
+    }
+
+    public Optional<ProfileFilter> getProfileFilter() {
+        String raw = cache.getOrDefault(
+                SettingKey.PROFILE_FILTER.getKeyName(),
+                SettingKey.PROFILE_FILTER.getDefaultValue());
+        return ProfileFilter.parseOptional(raw);
     }
 
     public Map<String, String> snapshot() {

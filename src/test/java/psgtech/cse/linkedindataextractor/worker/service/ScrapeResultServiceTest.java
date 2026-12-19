@@ -27,7 +27,7 @@ class ScrapeResultServiceTest {
   when(companies.save(any())).thenAnswer(i->i.getArgument(0));
   service.apply(new ScrapeResult("ada", true, null,"Ada","https://img.test/a", "PSG",2020,true,
     java.util.List.of(new ScrapeResult.CompanyResult("Acme","https://img.test/c","Engineer",true))));
-  assertThat(a.getStatus()).isEqualTo(AlumniStatus.FINISHED); assertThat(a.getPsgCse()).isTrue();
+  assertThat(a.getStatus()).isEqualTo(AlumniStatus.FINISHED); assertThat(a.getFilterMatched()).isTrue();
   verify(positions).save(any(Position.class));
  }
 }

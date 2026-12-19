@@ -33,14 +33,20 @@ public class SettingsService {
             SettingKey key = SettingKey.fromKeyName(entry.getKey())
                     .orElseThrow(() -> new BadRequestException("UNKNOWN_SETTING", "Unknown setting key: " + entry.getKey()));
             try {
-                key.parseAndValidate(entry.getValue());
+                key.validate(entry.getValue());
             } catch (IllegalArgumentException ex) {
                 throw new BadRequestException("INVALID_SETTING", ex.getMessage());
             }
         }
-        request.settings().forEach((name, value) -> settings.findByName(name)
-                .ifPresentOrElse(existing -> existing.setValue(value.trim()),
-                        () -> settings.save(new Setting(name, value.trim()))));
+        request.settings().forEach((name, value) -> {
+            if (SettingKey.PROFILE_FILTER.getKeyName().equals(name) && (value == null || value.isBlank())) {
+                settings.findByName(name).ifPresent(settings::delete);
+                return;
+            }
+            settings.findByName(name)
+                    .ifPresentOrElse(existing -> existing.setValue(value.trim()),
+                            () -> settings.save(new Setting(name, value.trim())));
+        });
         settings.flush();
         cache.reload();
         return get();

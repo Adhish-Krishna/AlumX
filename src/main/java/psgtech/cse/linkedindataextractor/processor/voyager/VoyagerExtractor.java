@@ -26,7 +26,7 @@ public final class VoyagerExtractor {
             Integer endYear) {
     }
 
-    public record EducationSummary(String summary, Integer graduationYear, boolean psgCse) {
+    public record EducationSummary(String summary, Integer graduationYear) {
     }
 
     public static Map<String, Object> findProfileEntity(Map<String, Object> payload) {
@@ -197,10 +197,8 @@ public final class VoyagerExtractor {
 
     public static EducationSummary summarizeEducation(List<EducationEntry> entries) {
         if (entries == null || entries.isEmpty()) {
-            return new EducationSummary(null, null, false);
+            return new EducationSummary(null, null);
         }
-        boolean psgCse = false;
-        Integer psgYear = null;
         Integer fallbackYear = null;
         List<String> formatted = new ArrayList<>();
 
@@ -209,30 +207,13 @@ public final class VoyagerExtractor {
             if (fallbackYear == null && entryYear != null) {
                 fallbackYear = entryYear;
             }
-            if (isPsgCseEntry(entry)) {
-                psgCse = true;
-                if (psgYear == null && entryYear != null) {
-                    psgYear = entryYear;
-                }
-            }
             String line = formatEducationEntry(entry);
             if (line != null) {
                 formatted.add(line);
             }
         }
         String summary = formatted.isEmpty() ? null : String.join(" | ", formatted);
-        return new EducationSummary(summary, psgYear != null ? psgYear : fallbackYear, psgCse);
-    }
-
-    static boolean isPsgCseEntry(EducationEntry entry) {
-        String school = entry.school() == null ? "" : entry.school().toLowerCase(Locale.ROOT);
-        boolean isPsg = school.contains("psg") && (school.contains("tech") || school.contains("college of technology"));
-        if (!isPsg) {
-            return false;
-        }
-        String study = ((entry.fieldOfStudy() == null ? "" : entry.fieldOfStudy()) + " "
-                + (entry.degree() == null ? "" : entry.degree())).toLowerCase(Locale.ROOT);
-        return study.contains("computer science") || study.contains("cse") || study.contains("c.s.e");
+        return new EducationSummary(summary, fallbackYear);
     }
 
     private static String formatEducationEntry(EducationEntry entry) {

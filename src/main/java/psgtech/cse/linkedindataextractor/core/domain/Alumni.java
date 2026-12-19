@@ -30,8 +30,8 @@ public class Alumni {
     @Column(name = "year")
     private Integer year;
 
-    @Column(name = "psg_cse")
-    private Boolean psgCse;
+    @Column(name = "filter_matched")
+    private Boolean filterMatched;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 16)
@@ -109,12 +109,12 @@ public class Alumni {
         this.year = year;
     }
 
-    public Boolean getPsgCse() {
-        return psgCse;
+    public Boolean getFilterMatched() {
+        return filterMatched;
     }
 
-    public void setPsgCse(Boolean psgCse) {
-        this.psgCse = psgCse;
+    public void setFilterMatched(Boolean filterMatched) {
+        this.filterMatched = filterMatched;
     }
 
     public AlumniStatus getStatus() {

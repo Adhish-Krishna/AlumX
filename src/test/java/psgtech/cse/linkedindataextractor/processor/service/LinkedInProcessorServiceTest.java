@@ -97,8 +97,9 @@ class LinkedInProcessorServiceTest {
                 .thenThrow(new LinkedInBlockedException("999"))
                 .thenReturn(new ExtractedProfile(
                         "ada", "urn:1", "Ada Lovelace", "https://media.licdn.com/pic.jpg",
-                        "B.E. CSE", 2024, true,
-                        List.of(new ExtractedPosition("Acme", null, "Engineer", true))));
+                        "B.E. CSE", 2024, null,
+                        List.of(new ExtractedPosition("Acme", null, "Engineer", true)),
+                        List.of()));
         when(redis.opsForStream()).thenReturn(streamOps);
 
         ProcessOutcome outcome = service.processJob("ada");

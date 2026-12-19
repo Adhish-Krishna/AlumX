@@ -1,6 +1,7 @@
 package psgtech.cse.linkedindataextractor.processor.model;
 
 import java.util.List;
+import psgtech.cse.linkedindataextractor.processor.voyager.VoyagerExtractor.EducationEntry;
 
 /**
  * Normalized profile data extracted from LinkedIn Voyager responses.
@@ -12,8 +13,9 @@ public record ExtractedProfile(
         String profilePic,
         String educationSummary,
         Integer graduationYear,
-        boolean psgCse,
-        List<ExtractedPosition> positions) {
+        Boolean filterMatched,
+        List<ExtractedPosition> positions,
+        List<EducationEntry> educations) {
 
     public record ExtractedPosition(
             String company,

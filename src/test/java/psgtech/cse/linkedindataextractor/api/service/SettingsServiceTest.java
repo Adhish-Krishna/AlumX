@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.validation.Validation;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -51,5 +52,28 @@ class SettingsServiceTest {
                 new EditSettingsRequest(Map.of("inter_request_interval_seconds", "0"))))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("between 1 and 86400");
+    }
+
+    @Test
+    void allowsLongProfileFilterJsonAndBlankClearValue() {
+        String filterJson = "{\"logic\":\"AND\",\"conditions\":["
+                + "{\"field\":\"SCHOOL\",\"operator\":\"CONTAINS\",\"value\":\"psg\"},"
+                + "{\"field\":\"SCHOOL\",\"operator\":\"REGEX\",\"value\":\"tech|college of technology\"},"
+                + "{\"field\":\"FIELD_OF_STUDY\",\"operator\":\"REGEX\",\"value\":\"computer science|cse\"},"
+                + "{\"field\":\"YEAR\",\"operator\":\"LTE\",\"value\":\"2027\"}"
+                + "]}";
+        var validator = Validation.buildDefaultValidatorFactory().getValidator();
+
+        assertThat(validator.validate(new EditSettingsRequest(Map.of("profile_filter", filterJson)))).isEmpty();
+        assertThat(validator.validate(new EditSettingsRequest(Map.of("profile_filter", "")))).isEmpty();
+
+        var existing = new Setting("profile_filter", filterJson);
+        when(repository.findByName("profile_filter")).thenReturn(Optional.of(existing));
+        when(cache.snapshot()).thenReturn(Map.of());
+
+        new SettingsService(repository, cache).edit(new EditSettingsRequest(Map.of("profile_filter", "")));
+
+        verify(repository).delete(existing);
+        verify(cache).reload();
     }
 }

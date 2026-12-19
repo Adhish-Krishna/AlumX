@@ -49,7 +49,7 @@ public class ScrapeResultConsumer {
                         (String) record.getValue().get("error"), (String) record.getValue().get("name"),
                         (String) record.getValue().get("profilePic"), (String) record.getValue().get("education"),
                         record.getValue().get("year") == null ? null : Integer.valueOf(record.getValue().get("year").toString()),
-                        record.getValue().get("psgCse") == null ? null : Boolean.valueOf(record.getValue().get("psgCse").toString()),
+                        record.getValue().get("filterMatched") == null ? null : Boolean.valueOf(record.getValue().get("filterMatched").toString()),
                         positions);
                 resultService.apply(result);
                 ops.acknowledge(STREAM, "linkedin-workers", record.getId());

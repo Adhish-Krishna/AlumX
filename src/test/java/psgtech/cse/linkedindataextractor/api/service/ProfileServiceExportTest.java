@@ -48,7 +48,7 @@ class ProfileServiceExportTest {
         alumni.setName("Ajaykumar Rajakumar");
         alumni.setProfilePic("https://media.licdn.com/pic.jpg");
         alumni.setEducation("PSG College of Technology - BE, Computer Science & Engineering");
-        alumni.setPsgCse(true);
+        alumni.setFilterMatched(true);
         alumni.setYear(2007);
 
         Company c1 = new Company("eShipz", null);
@@ -72,7 +72,7 @@ class ProfileServiceExportTest {
 
         verify(alumniRepository).findByStatusOrderByCreatedAtDesc(AlumniStatus.FINISHED, PageRequest.of(0, 100));
         assertThat(csv).startsWith(
-                "Name,Profile Pic,Latest Company,Latest Position,Education,PSG CSE,PSG Year,LinkedIn URL,notes");
+                "Name,Profile Pic,Latest Company,Latest Position,Education,Filter,Year,LinkedIn URL,notes");
         assertThat(csv).contains(
                 "Ajaykumar Rajakumar,https://media.licdn.com/pic.jpg,"
                         + "\"eShipz, Infosys\",\"Co-Founder, Systems Engineer\","

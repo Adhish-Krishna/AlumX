@@ -140,6 +140,51 @@ describe('Frontend pages', () => {
     expect(screen.getByLabelText('Max automatic retries')).toHaveValue(1)
   })
 
+  it('starts with no global filter and saves configured conditions', async () => {
+    vi.spyOn(settingsApi, 'get').mockResolvedValue({
+      settings: {
+        inter_request_interval_seconds: '30',
+        max_profile_retries: '1',
+      },
+    })
+    const editSpy = vi.spyOn(settingsApi, 'edit').mockResolvedValue({
+      settings: {
+        inter_request_interval_seconds: '30',
+        max_profile_retries: '1',
+        profile_filter: JSON.stringify({
+          logic: 'OR',
+          conditions: [{ field: 'SCHOOL', operator: 'CONTAINS', value: 'psg' }],
+        }),
+      },
+    })
+
+    render(
+      <MemoryRouter>
+        <SettingsPage />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText(/No filter configured/i)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add condition' }))
+    fireEvent.click(screen.getByRole('button', { name: 'OR' }))
+    fireEvent.change(screen.getByLabelText('Condition 1 value'), { target: { value: 'psg' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
+
+    await waitFor(() => {
+      expect(editSpy).toHaveBeenCalledWith({
+        settings: {
+          inter_request_interval_seconds: '30',
+          max_profile_retries: '1',
+          profile_filter: JSON.stringify({
+            logic: 'OR',
+            conditions: [{ field: 'SCHOOL', operator: 'CONTAINS', value: 'psg' }],
+          }),
+        },
+      })
+    })
+  })
+
   it('sorts ProfilesPage rows in ascending order of scheduled/updated time', async () => {
     vi.spyOn(profilesApi, 'listPublic').mockResolvedValue([
       {
@@ -148,8 +193,8 @@ describe('Frontend pages', () => {
         'Latest Company': null,
         'Latest Position': null,
         Education: null,
-        'PSG CSE': null,
-        'PSG Year': null,
+        Filter: null,
+        Year: null,
         'LinkedIn URL': 'https://www.linkedin.com/in/later-user',
         notes: [],
       },
@@ -159,8 +204,8 @@ describe('Frontend pages', () => {
         'Latest Company': null,
         'Latest Position': null,
         Education: null,
-        'PSG CSE': null,
-        'PSG Year': null,
+        Filter: null,
+        Year: null,
         'LinkedIn URL': 'https://www.linkedin.com/in/earlier-user',
         notes: [],
       },
@@ -173,7 +218,7 @@ describe('Frontend pages', () => {
       profilePic: null,
       education: null,
       year: null,
-      psgCse: null,
+      filterMatched: null,
       status: 'SCHEDULED',
       scheduled: slug === 'earlier-user' ? '2026-12-18T06:21:00Z' : '2026-12-18T18:36:00Z',
       error: null,
@@ -249,8 +294,8 @@ describe('Frontend pages', () => {
         'Latest Company': null,
         'Latest Position': null,
         Education: null,
-        'PSG CSE': null,
-        'PSG Year': null,
+        Filter: null,
+        Year: null,
         'LinkedIn URL': `https://www.linkedin.com/in/alumni-${num}`,
         notes: [],
       }
@@ -266,7 +311,7 @@ describe('Frontend pages', () => {
         profilePic: null,
         education: null,
         year: null,
-        psgCse: null,
+        filterMatched: null,
         status: 'FINISHED',
         scheduled: null,
         error: null,

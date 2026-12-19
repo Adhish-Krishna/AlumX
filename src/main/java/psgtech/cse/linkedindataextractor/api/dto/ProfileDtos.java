@@ -18,8 +18,8 @@ public final class ProfileDtos {
             @JsonProperty("Latest Company") String latestCompany,
             @JsonProperty("Latest Position") String latestPosition,
             @JsonProperty("Education") String education,
-            @JsonProperty("PSG CSE") Boolean psgCse,
-            @JsonProperty("PSG Year") Integer psgYear,
+            @JsonProperty("Filter") Boolean filterMatched,
+            @JsonProperty("Year") Integer year,
             @JsonProperty("LinkedIn URL") String linkedInUrl,
             @JsonProperty("notes") List<String> notes) {
     }
@@ -38,7 +38,7 @@ public final class ProfileDtos {
             String profilePic,
             String education,
             Integer year,
-            Boolean psgCse,
+            Boolean filterMatched,
             AlumniStatus status,
             Instant scheduled,
             String error,

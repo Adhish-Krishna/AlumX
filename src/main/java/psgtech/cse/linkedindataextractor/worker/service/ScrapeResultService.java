@@ -38,7 +38,7 @@ public class ScrapeResultService {
         validateText(result.name(), 255); validateText(result.profilePic(), 2048);
         if (result.profilePic() != null && !result.profilePic().startsWith("https://")) throw new IllegalArgumentException("Invalid profile image URL");
         alumni.setName(result.name()); alumni.setProfilePic(result.profilePic()); alumni.setEducation(result.education());
-        alumni.setYear(result.year()); alumni.setPsgCse(result.psgCse()); alumni.setError(null);
+        alumni.setYear(result.year()); alumni.setFilterMatched(result.filterMatched()); alumni.setError(null);
         if (result.positions() != null) for (ScrapeResult.CompanyResult item : result.positions()) {
             if (item == null || item.company() == null || item.company().isBlank() || item.position() == null || item.position().isBlank())
                 throw new IllegalArgumentException("Invalid position data");

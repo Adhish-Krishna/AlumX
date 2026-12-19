@@ -106,7 +106,7 @@ public class ProfileService {
                     latestCompany,
                     latestTitle,
                     a.getEducation(),
-                    a.getPsgCse(),
+                    a.getFilterMatched(),
                     a.getYear(),
                     a.getFullLinkedInUrl(),
                     notesBySlug.getOrDefault(a.getUrl(), List.of()));
@@ -140,7 +140,7 @@ public class ProfileService {
                 allowHttpsOnly(alumni.getProfilePic()),
                 alumni.getEducation(),
                 alumni.getYear(),
-                alumni.getPsgCse(),
+                alumni.getFilterMatched(),
                 alumni.getStatus(),
                 alumni.getScheduled(),
                 alumni.getError(),
@@ -216,7 +216,7 @@ public class ProfileService {
         CSVFormat format = CSVFormat.DEFAULT.builder()
                 .setHeader(
                         "Name", "Profile Pic", "Latest Company", "Latest Position",
-                        "Education", "PSG CSE", "PSG Year", "LinkedIn URL", "notes")
+                        "Education", "Filter", "Year", "LinkedIn URL", "notes")
                 .build();
 
         try (OutputStreamWriter writer = new OutputStreamWriter(outputStream, StandardCharsets.UTF_8);
@@ -263,7 +263,7 @@ public class ProfileService {
                             CsvSanitizer.sanitizeCell(companies),
                             CsvSanitizer.sanitizeCell(positions),
                             CsvSanitizer.sanitizeCell(a.getEducation()),
-                            formatPsgCse(a.getPsgCse()),
+                            formatFilter(a.getFilterMatched()),
                             a.getYear() != null ? a.getYear().toString() : "",
                             CsvSanitizer.sanitizeCell(linkedInUrl),
                             CsvSanitizer.sanitizeCell(joinedNotes));
@@ -274,11 +274,11 @@ public class ProfileService {
         }
     }
 
-    private static String formatPsgCse(Boolean psgCse) {
-        if (psgCse == null) {
+    private static String formatFilter(Boolean filterMatched) {
+        if (filterMatched == null) {
             return "";
         }
-        return Boolean.TRUE.equals(psgCse) ? "Yes" : "No";
+        return Boolean.TRUE.equals(filterMatched) ? "Yes" : "No";
     }
 
     private static Position resolveLatestPosition(List<Position> positions) {

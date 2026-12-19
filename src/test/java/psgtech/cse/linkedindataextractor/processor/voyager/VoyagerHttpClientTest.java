@@ -112,7 +112,8 @@ class VoyagerHttpClientTest {
 
         assertThat(capturedCsrf.get()).isEqualTo("ajax:987654");
         assertThat(profile.fullName()).isEqualTo("Ada Lovelace");
-        assertThat(profile.psgCse()).isTrue();
+        assertThat(profile.filterMatched()).isNull();
+        assertThat(profile.educations()).isNotEmpty();
         assertThat(profile.graduationYear()).isEqualTo(2024);
         assertThat(profile.positions()).hasSize(1);
         assertThat(profile.positions().getFirst().company()).isEqualTo("Analytical Engine Lab");

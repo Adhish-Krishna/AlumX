@@ -1,15 +1,77 @@
+import { Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError } from '@/api/client'
 import { settingsApi } from '@/api/endpoints'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import type {
+  FilterCondition,
+  FilterField,
+  FilterLogic,
+  FilterOperator,
+  ProfileFilter,
+} from '@/types/api'
 
 const DEFAULT_INTERVAL = '30'
 const DEFAULT_MAX_RETRIES = '1'
 
+const FIELD_OPTIONS: { value: FilterField; label: string; numeric?: boolean }[] = [
+  { value: 'SCHOOL', label: 'School' },
+  { value: 'DEGREE', label: 'Degree' },
+  { value: 'FIELD_OF_STUDY', label: 'Field of study' },
+  { value: 'EDUCATION', label: 'Education summary' },
+  { value: 'COMPANY', label: 'Company' },
+  { value: 'POSITION', label: 'Position / Title' },
+  { value: 'NAME', label: 'Full name' },
+  { value: 'YEAR', label: 'Graduation year', numeric: true },
+]
+
+const TEXT_OPERATORS: { value: FilterOperator; label: string }[] = [
+  { value: 'CONTAINS', label: 'Contains' },
+  { value: 'NOT_CONTAINS', label: 'Does not contain' },
+  { value: 'EQUALS', label: 'Equals' },
+  { value: 'REGEX', label: 'Matches regex' },
+]
+
+const NUMERIC_OPERATORS: { value: FilterOperator; label: string }[] = [
+  { value: 'LTE', label: '<=' },
+  { value: 'GTE', label: '>=' },
+  { value: 'LT', label: '<' },
+  { value: 'GT', label: '>' },
+  { value: 'EQ', label: '=' },
+]
+
+function isNumericField(field: FilterField): boolean {
+  return field === 'YEAR'
+}
+
+function parseFilterJson(raw?: string): ProfileFilter {
+  if (!raw || !raw.trim()) {
+    return { logic: 'AND', conditions: [] }
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<ProfileFilter>
+    const logic: FilterLogic = parsed.logic === 'OR' ? 'OR' : 'AND'
+    const conditions = Array.isArray(parsed.conditions)
+      ? parsed.conditions.filter(
+          (c): c is FilterCondition =>
+            Boolean(c && typeof c.field === 'string' && typeof c.operator === 'string' && typeof c.value === 'string'),
+        )
+      : []
+    return { logic, conditions }
+  } catch {
+    return { logic: 'AND', conditions: [] }
+  }
+}
+
+const selectClass =
+  'h-9 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 focus:border-lime-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#FAFAFA] dark:focus:border-lime-400'
+
 export function SettingsPage() {
   const [interval, setInterval] = useState(DEFAULT_INTERVAL)
   const [maxRetries, setMaxRetries] = useState(DEFAULT_MAX_RETRIES)
+  const [filterLogic, setFilterLogic] = useState<FilterLogic>('AND')
+  const [conditions, setConditions] = useState<FilterCondition[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -23,6 +85,9 @@ export function SettingsPage() {
         if (!active) return
         setInterval(res.settings.inter_request_interval_seconds ?? DEFAULT_INTERVAL)
         setMaxRetries(res.settings.max_profile_retries ?? DEFAULT_MAX_RETRIES)
+        const parsed = parseFilterJson(res.settings.profile_filter)
+        setFilterLogic(parsed.logic)
+        setConditions(parsed.conditions)
       })
       .catch((err) => {
         if (!active) return
@@ -36,6 +101,33 @@ export function SettingsPage() {
     }
   }, [])
 
+  const addCondition = () => {
+    setConditions((prev) => [...prev, { field: 'SCHOOL', operator: 'CONTAINS', value: '' }])
+  }
+
+  const updateCondition = (index: number, patch: Partial<FilterCondition>) => {
+    setConditions((prev) =>
+      prev.map((item, idx) => {
+        if (idx !== index) return item
+        const next = { ...item, ...patch }
+        if (patch.field && isNumericField(patch.field) !== isNumericField(item.field)) {
+          next.operator = isNumericField(patch.field) ? 'LTE' : 'CONTAINS'
+          next.value = ''
+        }
+        return next
+      }),
+    )
+  }
+
+  const removeCondition = (index: number) => {
+    setConditions((prev) => prev.filter((_, idx) => idx !== index))
+  }
+
+  const clearFilter = () => {
+    setConditions([])
+    setFilterLogic('AND')
+  }
+
   const validate = (): string | null => {
     const parsedInterval = Number(interval.trim())
     if (!Number.isInteger(parsedInterval) || parsedInterval < 1 || parsedInterval > 86400) {
@@ -44,6 +136,24 @@ export function SettingsPage() {
     const parsedRetries = Number(maxRetries.trim())
     if (!Number.isInteger(parsedRetries) || parsedRetries < 0 || parsedRetries > 100) {
       return 'Max automatic retries must be an integer between 0 and 100.'
+    }
+    for (let i = 0; i < conditions.length; i += 1) {
+      const c = conditions[i]
+      const trimmed = c.value.trim()
+      if (!trimmed) {
+        return `Filter condition #${i + 1} value must not be blank.`
+      }
+      if (isNumericField(c.field)) {
+        if (!/^-?\d+$/.test(trimmed)) {
+          return `Filter condition #${i + 1} year must be an integer.`
+        }
+      } else if (c.operator === 'REGEX') {
+        try {
+          new RegExp(trimmed, 'i')
+        } catch {
+          return `Filter condition #${i + 1} has an invalid regex pattern.`
+        }
+      }
     }
     return null
   }
@@ -59,16 +169,32 @@ export function SettingsPage() {
       return
     }
 
+    const serializedFilter =
+      conditions.length === 0
+        ? ''
+        : JSON.stringify({
+            logic: filterLogic,
+            conditions: conditions.map((c) => ({
+              field: c.field,
+              operator: c.operator,
+              value: c.value.trim(),
+            })),
+          })
+
     setSaving(true)
     try {
       const res = await settingsApi.edit({
         settings: {
           inter_request_interval_seconds: String(Number(interval.trim())),
           max_profile_retries: String(Number(maxRetries.trim())),
+          profile_filter: serializedFilter,
         },
       })
       setInterval(res.settings.inter_request_interval_seconds ?? interval)
       setMaxRetries(res.settings.max_profile_retries ?? maxRetries)
+      const parsed = parseFilterJson(res.settings.profile_filter)
+      setFilterLogic(parsed.logic)
+      setConditions(parsed.conditions)
       setSavedMsg('Settings saved and reloaded across backend modules.')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to save settings.')
@@ -80,18 +206,20 @@ export function SettingsPage() {
   const handleReset = () => {
     setInterval(DEFAULT_INTERVAL)
     setMaxRetries(DEFAULT_MAX_RETRIES)
+    setFilterLogic('AND')
+    setConditions([])
     setError(null)
     setSavedMsg(null)
   }
 
   return (
-    <div className="mx-auto max-w-xl">
+    <div className="mx-auto max-w-2xl">
       <div className="mb-5">
         <h1 className="text-xl font-semibold tracking-tight text-zinc-950 dark:text-[#FAFAFA]">
           Settings
         </h1>
         <p className="mt-1 text-xs text-zinc-500 dark:text-[#A1A1AA]">
-          Global scraping pace and automatic retry limits.
+          Global scraping pace, retry limits, and the optional profile filter.
         </p>
       </div>
 
@@ -118,48 +246,181 @@ export function SettingsPage() {
         className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]"
       >
         <div className="space-y-5 p-5">
-          <div>
-            <label
-              htmlFor="setting-interval"
-              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
-              Delay between requests (seconds)
-            </label>
-            <Input
-              id="setting-interval"
-              type="number"
-              min={1}
-              max={86400}
-              value={interval}
-              onChange={(e) => setInterval(e.target.value)}
-              disabled={loading || saving}
-              className="tabular-nums"
-            />
-            <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
-              Allowed: 1–86,400s · Default: 30s
-            </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="setting-interval"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
+                Delay between requests (seconds)
+              </label>
+              <Input
+                id="setting-interval"
+                type="number"
+                min={1}
+                max={86400}
+                value={interval}
+                onChange={(e) => setInterval(e.target.value)}
+                disabled={loading || saving}
+                className="tabular-nums"
+              />
+              <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
+                Allowed: 1–86,400s · Default: 30s
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="setting-retries"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
+                Max automatic retries
+              </label>
+              <Input
+                id="setting-retries"
+                type="number"
+                min={0}
+                max={100}
+                value={maxRetries}
+                onChange={(e) => setMaxRetries(e.target.value)}
+                disabled={loading || saving}
+                className="tabular-nums"
+              />
+              <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
+                Allowed: 0–100 · Default: 1
+              </p>
+            </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="setting-retries"
-              className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
-            >
-              Max automatic retries
-            </label>
-            <Input
-              id="setting-retries"
-              type="number"
-              min={0}
-              max={100}
-              value={maxRetries}
-              onChange={(e) => setMaxRetries(e.target.value)}
-              disabled={loading || saving}
-              className="tabular-nums"
-            />
-            <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
-              Allowed: 0–100 · Default: 1
-            </p>
+          <div className="border-t border-zinc-200 pt-5 dark:border-[#27272A]">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-[#FAFAFA]">
+                  Global Profile Filter
+                </h2>
+                <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-[#71717A]">
+                  Evaluated only on future scrapes and retries. Finished profiles are never changed.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {conditions.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={clearFilter}
+                    disabled={loading || saving}
+                  >
+                    Clear filter
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addCondition}
+                  disabled={loading || saving || conditions.length >= 25}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add condition
+                </Button>
+              </div>
+            </div>
+
+            {conditions.length === 0 ? (
+              <div className="mt-3 rounded-md border border-dashed border-zinc-200 px-4 py-6 text-center text-xs text-zinc-500 dark:border-[#27272A] dark:text-[#71717A]">
+                No filter configured. Newly scraped profiles will leave the Filter column empty.
+              </div>
+            ) : (
+              <div className="mt-3 space-y-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-medium text-zinc-500 dark:text-[#A1A1AA]">
+                    Match
+                  </span>
+                  <div className="inline-flex overflow-hidden rounded-md border border-zinc-200 dark:border-[#27272A]">
+                    {(['AND', 'OR'] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setFilterLogic(mode)}
+                        disabled={loading || saving}
+                        className={
+                          filterLogic === mode
+                            ? 'bg-lime-400 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 cursor-pointer'
+                            : 'bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 dark:bg-[#18181B] dark:text-zinc-400 dark:hover:bg-[#1F1F23] cursor-pointer'
+                        }
+                      >
+                        {mode}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] text-zinc-500 dark:text-[#71717A]">
+                    {filterLogic === 'AND' ? 'of all conditions' : 'of any condition'}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {conditions.map((condition, idx) => {
+                    const ops = isNumericField(condition.field) ? NUMERIC_OPERATORS : TEXT_OPERATORS
+                    return (
+                      <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[150px_140px_1fr_auto]">
+                        <select
+                          aria-label={`Condition ${idx + 1} field`}
+                          className={selectClass}
+                          value={condition.field}
+                          onChange={(e) =>
+                            updateCondition(idx, { field: e.target.value as FilterField })
+                          }
+                          disabled={loading || saving}
+                        >
+                          {FIELD_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          aria-label={`Condition ${idx + 1} operator`}
+                          className={selectClass}
+                          value={condition.operator}
+                          onChange={(e) =>
+                            updateCondition(idx, { operator: e.target.value as FilterOperator })
+                          }
+                          disabled={loading || saving}
+                        >
+                          {ops.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+
+                        <Input
+                          aria-label={`Condition ${idx + 1} value`}
+                          type={isNumericField(condition.field) ? 'number' : 'text'}
+                          placeholder={isNumericField(condition.field) ? '2027' : 'Value...'}
+                          value={condition.value}
+                          onChange={(e) => updateCondition(idx, { value: e.target.value })}
+                          disabled={loading || saving}
+                        />
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Remove condition ${idx + 1}`}
+                          onClick={() => removeCondition(idx)}
+                          disabled={loading || saving}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-zinc-400 hover:text-red-500" />
+                        </Button>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
