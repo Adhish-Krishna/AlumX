@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client'
 import { notificationsApi } from '@/api/endpoints'
 import { Pill } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { formatIst } from '@/lib/time'
 import type { NotificationResponse } from '@/types/api'
 
@@ -31,7 +32,74 @@ export function NotificationsPage() {
     void loadNotifications()
   }, [loadNotifications])
 
-  const unreadCount = items.filter((n) => !n.read).length
+  const unreadItems = items.filter((n) => !n.read)
+  const unreadCount = unreadItems.length
+
+  const renderList = (list: NotificationResponse[], emptyMessage: string) => (
+    <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]">
+      {loading ? (
+        <div className="px-4 py-10 text-center text-xs text-zinc-500 dark:text-[#71717A]">
+          Loading notifications...
+        </div>
+      ) : list.length === 0 ? (
+        <div className="flex flex-col items-center px-4 py-12 text-center">
+          <Bell className="mb-2 h-5 w-5 text-zinc-400" />
+          <div className="text-xs text-zinc-500 dark:text-[#71717A]">
+            {emptyMessage}
+          </div>
+        </div>
+      ) : (
+        <div>
+          {list.map((n) => (
+            <div
+              key={n.id}
+              className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3.5 last:border-b-0 dark:border-[#27272A]"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  {!n.read && (
+                    <span
+                      className="h-2 w-2 rounded-full bg-lime-500 dark:bg-lime-400"
+                      aria-label="Unread"
+                    />
+                  )}
+                  <span className="font-mono text-xs font-medium text-zinc-950 dark:text-[#FAFAFA]">
+                    {n.accountName}
+                  </span>
+                  <Pill variant="amber">{n.type}</Pill>
+                  <span className="text-[11px] text-zinc-400 tabular-nums dark:text-[#71717A]">
+                    {formatIst(n.createdAt)}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-zinc-700 dark:text-zinc-300">
+                  {n.message}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate('/accounts')}
+                >
+                  Update Credentials
+                </Button>
+                {!n.read && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void handleMarkRead(n.id)}
+                  >
+                    Mark read
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 
   const handleMarkRead = async (id: string) => {
     try {
@@ -82,69 +150,30 @@ export function NotificationsPage() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]">
-        {loading ? (
-          <div className="px-4 py-10 text-center text-xs text-zinc-500 dark:text-[#71717A]">
-            Loading notifications...
-          </div>
-        ) : items.length === 0 ? (
-          <div className="flex flex-col items-center px-4 py-12 text-center">
-            <Bell className="mb-2 h-5 w-5 text-zinc-400" />
-            <div className="text-xs text-zinc-500 dark:text-[#71717A]">
-              No notifications yet.
-            </div>
-          </div>
-        ) : (
-          <div>
-            {items.map((n) => (
-              <div
-                key={n.id}
-                className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-200 px-4 py-3.5 last:border-b-0 dark:border-[#27272A]"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {!n.read && (
-                      <span
-                        className="h-2 w-2 rounded-full bg-lime-500 dark:bg-lime-400"
-                        aria-label="Unread"
-                      />
-                    )}
-                    <span className="font-mono text-xs font-medium text-zinc-950 dark:text-[#FAFAFA]">
-                      {n.accountName}
-                    </span>
-                    <Pill variant="amber">{n.type}</Pill>
-                    <span className="text-[11px] text-zinc-400 tabular-nums dark:text-[#71717A]">
-                      {formatIst(n.createdAt)}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-xs text-zinc-700 dark:text-zinc-300">
-                    {n.message}
-                  </p>
-                </div>
+      <Tabs defaultValue="unread">
+        <TabsList className="mb-4">
+          <TabsTrigger value="unread">
+            Unread
+            <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+              {unreadCount}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="all">
+            All
+            <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+              {items.length}
+            </span>
+          </TabsTrigger>
+        </TabsList>
 
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate('/accounts')}
-                  >
-                    Update Credentials
-                  </Button>
-                  {!n.read && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void handleMarkRead(n.id)}
-                    >
-                      Mark read
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+        <TabsContent value="unread">
+          {renderList(unreadItems, 'No unread notifications.')}
+        </TabsContent>
+
+        <TabsContent value="all">
+          {renderList(items, 'No notifications yet.')}
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

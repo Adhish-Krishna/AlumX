@@ -194,7 +194,7 @@ describe('Frontend pages', () => {
     expect(links.map((el) => el.textContent)).toEqual(['@earlier-user', '@later-user'])
   })
 
-  it('renders blocked account notifications and marks read', async () => {
+  it('renders unread notifications by default and shows all under the All tab', async () => {
     vi.spyOn(notificationsApi, 'list').mockResolvedValue([
       {
         id: 'notif-1',
@@ -204,6 +204,15 @@ describe('Frontend pages', () => {
         message: "Account 'bot-01' was blocked after 3 consecutive errors (LINKEDIN_BLOCKED_999).",
         read: false,
         createdAt: '2026-12-18T06:00:00Z',
+      },
+      {
+        id: 'notif-2',
+        accountId: 'acc-2',
+        accountName: 'bot-02',
+        type: 'ACCOUNT_BLOCKED',
+        message: "Account 'bot-02' session was rejected.",
+        read: true,
+        createdAt: '2026-12-18T05:00:00Z',
       },
     ])
     const markReadSpy = vi.spyOn(notificationsApi, 'markRead').mockResolvedValue(undefined)
@@ -215,11 +224,20 @@ describe('Frontend pages', () => {
     )
 
     expect(await screen.findByText(/Account 'bot-01' was blocked/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Account 'bot-02' session was rejected/i)).not.toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
 
     await waitFor(() => {
       expect(markReadSpy).toHaveBeenCalledWith('notif-1')
     })
+    expect(screen.getByText('No unread notifications.')).toBeInTheDocument()
+
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /All/i }))
+    fireEvent.click(screen.getByRole('tab', { name: /All/i }))
+
+    expect(await screen.findByText(/Account 'bot-01' was blocked/i)).toBeInTheDocument()
+    expect(screen.getByText(/Account 'bot-02' session was rejected/i)).toBeInTheDocument()
   })
 
   it('paginates ProfilesPage rows and switches pages', async () => {

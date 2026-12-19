@@ -17,6 +17,7 @@ export class ApiError extends Error {
 }
 
 let unauthorizedHandler: (() => void) | null = null
+let csrfPromise: Promise<string | null> | null = null
 
 export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler
@@ -32,6 +33,24 @@ function readCookie(name: string): string | null {
     }
   }
   return null
+}
+
+async function ensureCsrfToken(): Promise<string | null> {
+  const existing = readCookie('XSRF-TOKEN')
+  if (existing) return existing
+
+  if (!csrfPromise) {
+    csrfPromise = fetch(`${API_BASE_URL}/auth/csrf`, {
+      method: 'GET',
+      credentials: 'include',
+    })
+      .then(() => readCookie('XSRF-TOKEN'))
+      .catch(() => null)
+      .finally(() => {
+        csrfPromise = null
+      })
+  }
+  return csrfPromise
 }
 
 export interface RequestOptions {
@@ -58,8 +77,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     body = JSON.stringify(options.body)
   }
 
-  if (method !== 'GET') {
-    const xsrfToken = readCookie('XSRF-TOKEN')
+  if (method !== 'GET' && !options.omitCredentials) {
+    const xsrfToken =
+      path === '/auth/login' || path === '/auth/setup'
+        ? readCookie('XSRF-TOKEN')
+        : await ensureCsrfToken()
     if (xsrfToken) {
       headers['X-XSRF-TOKEN'] = xsrfToken
     }

@@ -62,6 +62,11 @@ public class AuthController {
         return ResponseEntity.ok(new AuthResponse(principal.username(), "Authenticated"));
     }
 
+    @GetMapping("/csrf")
+    public ResponseEntity<Void> csrf() {
+        return ResponseEntity.noContent().build();
+    }
+
     private static String extractClientIp(HttpServletRequest request) {
         String forwarded = request.getHeader("X-Forwarded-For");
         if (forwarded != null && !forwarded.isBlank()) {
