@@ -34,5 +34,6 @@ build/
 
 ### env files ###
 /.env
+/.env.cloud
 
 commands.md
