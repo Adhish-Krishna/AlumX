@@ -37,7 +37,7 @@ Single deployable Spring Boot application with clear package boundaries:
    - **Lease Recovery (`LeaseExpiryJob`):** Periodically releases expired `profile_leases` back to `SCHEDULED`.
    - **Settings:** `GET /settings`, `PUT /settings/edit` — persists settings and immediately reloads the in-memory `SettingsCacheService`.
 2. **`core`:**
-   - JPA entities, repositories, Flyway migrations (`V1`–`V8+`), `ProfileFilterEvaluator`, `SettingsCacheService`, and shared exceptions.
+   - JPA entities, repositories, Flyway migrations (consolidated `V1__init.sql` baseline), `ProfileFilterEvaluator`, `SettingsCacheService`, and shared exceptions.
 
 ---
 
