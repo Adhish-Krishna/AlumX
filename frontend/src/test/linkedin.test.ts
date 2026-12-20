@@ -18,7 +18,7 @@ describe('LinkedIn URL & security helpers', () => {
     expect(parseLinkedInProfileUrl('http://www.linkedin.com/in/john-doe')).toBeNull()
     expect(parseLinkedInProfileUrl('https://user@www.linkedin.com/in/john-doe')).toBeNull()
     expect(parseLinkedInProfileUrl('https://www.linkedin.com:8443/in/john-doe')).toBeNull()
-    expect(parseLinkedInProfileUrl('https://www.linkedin.com/company/psgtech')).toBeNull()
+    expect(parseLinkedInProfileUrl('https://www.linkedin.com/company/acme-corp')).toBeNull()
     expect(extractSlugFromProfileUrl('https://evil.com/in/john')).toBeNull()
   })
 

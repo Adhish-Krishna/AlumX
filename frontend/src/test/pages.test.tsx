@@ -149,7 +149,7 @@ describe('Frontend pages', () => {
         max_profile_retries: '1',
         profile_filter: JSON.stringify({
           logic: 'OR',
-          conditions: [{ field: 'SCHOOL', operator: 'CONTAINS', value: 'psg' }],
+          conditions: [{ field: 'SCHOOL', operator: 'CONTAINS', value: 'acme university' }],
         }),
       },
     })
@@ -160,7 +160,7 @@ describe('Frontend pages', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add condition' }))
     fireEvent.click(screen.getByRole('button', { name: 'OR' }))
-    fireEvent.change(screen.getByLabelText('Condition 1 value'), { target: { value: 'psg' } })
+    fireEvent.change(screen.getByLabelText('Condition 1 value'), { target: { value: 'acme university' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
 
     await waitFor(() => {
@@ -172,7 +172,7 @@ describe('Frontend pages', () => {
           max_profile_retries: '1',
           profile_filter: JSON.stringify({
             logic: 'OR',
-            conditions: [{ field: 'SCHOOL', operator: 'CONTAINS', value: 'psg' }],
+            conditions: [{ field: 'SCHOOL', operator: 'CONTAINS', value: 'acme university' }],
           }),
         },
       })
@@ -241,7 +241,7 @@ describe('Frontend pages', () => {
       linkedInUrl: 'https://www.linkedin.com/in/review-me',
       name: 'Priya Nair',
       profilePic: null,
-      education: 'PSG College of Technology',
+      education: 'Acme University',
       year: 2023,
       filterMatched: false,
       filterManualOverride: false,

@@ -71,7 +71,7 @@ export function IngestPage() {
   }
 
   const downloadSampleCsv = () => {
-    const sample = 'url,notes\nhttps://www.linkedin.com/in/john-doe,"PSG CSE 2024"\nhttps://www.linkedin.com/in/jane-smith,"Alumni"\n'
+    const sample = 'url,notes\nhttps://www.linkedin.com/in/john-doe,"Class of 2024"\nhttps://www.linkedin.com/in/jane-smith,"Alumni"\n'
     const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -199,7 +199,7 @@ export function IngestPage() {
                 <Input
                   value={singleNote}
                   onChange={(e) => setSingleNote(e.target.value)}
-                  placeholder="e.g., PSG CSE 2024"
+                  placeholder="e.g., Class of 2024"
                   disabled={submitting}
                 />
               </div>

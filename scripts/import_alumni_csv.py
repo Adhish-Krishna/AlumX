@@ -44,15 +44,10 @@ SINGLE_COMPANIES_WITH_COMMA = {
 MULTI_POSITION_ALLOWLIST: set[tuple[str, str]] = {
     ("bhp - accenture", "Full Stack LLM Development Specialist,Data Engineering Senior Analyst"),
     ("accenture", "Senior Analyst,Team Lead"),
-    (
-        "psg college of technology",
-        "Head- Department CSE,Director - PSG- AI Consortium,Profssor In-charge Dr. GRD Memorial Library,Professor",
-    ),
 }
 
 # Preferred canonical casing for known case-duplicate company names.
 COMPANY_CANONICAL_NAMES: dict[str, str] = {
-    "psg college of technology": "PSG College of Technology",
     "cognizant technology solutions": "Cognizant Technology Solutions",
 }
 

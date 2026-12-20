@@ -106,7 +106,7 @@
           "schoolName": "KTH Royal Institute of Technology",
           "schoolUrn": "urn:li:fs_miniSchool:2000001",
           "degreeName": "MSc",
-          "fieldOfStudy": "Computer Science",
+          "fieldOfStudy": "Software Engineering",
           "grade": "4.6",
           "activities": "Distributed Systems Reading Group",
           "description": "Thesis on consensus under partial synchrony.",
