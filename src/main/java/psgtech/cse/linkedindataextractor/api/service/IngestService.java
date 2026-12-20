@@ -27,35 +27,25 @@ import psgtech.cse.linkedindataextractor.api.validation.LinkedInUrlValidator;
 import psgtech.cse.linkedindataextractor.core.domain.Alumni;
 import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
 import psgtech.cse.linkedindataextractor.core.domain.Note;
-import psgtech.cse.linkedindataextractor.core.domain.OutboxEvent;
 import psgtech.cse.linkedindataextractor.core.exception.BadRequestException;
 import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
 import psgtech.cse.linkedindataextractor.core.repository.NoteRepository;
-import psgtech.cse.linkedindataextractor.core.repository.OutboxEventRepository;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class IngestService {
 
     private final AlumniRepository alumniRepository;
     private final NoteRepository noteRepository;
-    private final OutboxEventRepository outboxRepository;
-    private final ObjectMapper objectMapper;
     private final int maxCsvRows;
     private final long maxCsvBytes;
 
     public IngestService(
             AlumniRepository alumniRepository,
             NoteRepository noteRepository,
-            OutboxEventRepository outboxRepository,
-            ObjectMapper objectMapper,
             @Value("${app.ingest.max-csv-rows:1000}") int maxCsvRows,
             @Value("${app.ingest.max-csv-bytes:2097152}") long maxCsvBytes) {
         this.alumniRepository = alumniRepository;
         this.noteRepository = noteRepository;
-        this.outboxRepository = outboxRepository;
-        this.objectMapper = objectMapper;
         this.maxCsvRows = maxCsvRows;
         this.maxCsvBytes = maxCsvBytes;
     }
@@ -83,7 +73,6 @@ public class IngestService {
 
         List<Alumni> newAlumni = new ArrayList<>();
         List<Note> newNotes = new ArrayList<>();
-        List<OutboxEvent> newOutboxEvents = new ArrayList<>();
         List<IngestItemResult> results = new ArrayList<>(normalized.size());
         Set<String> seenInBatch = new HashSet<>();
 
@@ -120,12 +109,6 @@ public class IngestService {
                 }
             }
 
-            newOutboxEvents.add(new OutboxEvent(
-                    "ALUMNI",
-                    item.slug(),
-                    "ALUMNI_INGESTED",
-                    serializeOutboxPayload(item.slug(), item.scheduled())));
-
             created++;
             results.add(new IngestItemResult(
                     item.slug(),
@@ -139,7 +122,6 @@ public class IngestService {
             if (!newNotes.isEmpty()) {
                 noteRepository.saveAll(newNotes);
             }
-            outboxRepository.saveAll(newOutboxEvents);
         }
 
         return new IngestResponse(results, created, duplicates);
@@ -226,20 +208,6 @@ public class IngestService {
             throw new BadRequestException("EMPTY_CSV", "CSV contains no data rows");
         }
         return requests;
-    }
-
-    private String serializeOutboxPayload(String slug, Instant scheduled) {
-        try {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("slug", slug);
-            payload.put("status", AlumniStatus.SCHEDULED.name());
-            if (scheduled != null) {
-                payload.put("scheduled", scheduled.toString());
-            }
-            return objectMapper.writeValueAsString(payload);
-        } catch (JacksonException ex) {
-            throw new IllegalStateException("Failed to serialize outbox payload", ex);
-        }
     }
 
     private record NormalizedIngest(String slug, Instant scheduled, List<String> notes) {

@@ -22,7 +22,6 @@ import psgtech.cse.linkedindataextractor.core.domain.Note;
 import psgtech.cse.linkedindataextractor.core.domain.Position;
 import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
 import psgtech.cse.linkedindataextractor.core.repository.NoteRepository;
-import psgtech.cse.linkedindataextractor.core.repository.OutboxEventRepository;
 import psgtech.cse.linkedindataextractor.core.repository.PositionRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -31,14 +30,13 @@ class ProfileServiceExportTest {
     @Mock private AlumniRepository alumniRepository;
     @Mock private PositionRepository positionRepository;
     @Mock private NoteRepository noteRepository;
-    @Mock private OutboxEventRepository outboxEventRepository;
 
     private ProfileService service;
 
     @BeforeEach
     void setUp() {
         service = new ProfileService(
-                alumniRepository, positionRepository, noteRepository, outboxEventRepository,
+                alumniRepository, positionRepository, noteRepository,
                 100, 25, 500);
     }
 

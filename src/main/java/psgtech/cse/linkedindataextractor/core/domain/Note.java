@@ -56,6 +56,10 @@ public class Note {
         return note;
     }
 
+    public void setNote(String note) {
+        this.note = note;
+    }
+
     public Instant getCreatedAt() {
         return createdAt;
     }

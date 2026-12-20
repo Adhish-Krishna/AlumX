@@ -8,7 +8,9 @@ import java.util.Optional;
  */
 public enum SettingKey {
 
-    INTER_REQUEST_INTERVAL_SECONDS("inter_request_interval_seconds", 1, 86400, "30"),
+    WORKER_LEASE_TIMEOUT_SECONDS("worker_lease_timeout_seconds", 30, 3600, "300"),
+    WORKER_SAME_IP_COOLDOWN_SECONDS("worker_same_ip_cooldown_seconds", 0, 600, "10"),
+    WORKER_DAILY_LIMIT("worker_daily_limit", 1, 500, "30"),
     MAX_PROFILE_RETRIES("max_profile_retries", 0, 100, "1"),
     PROFILE_FILTER("profile_filter", 0, 0, "");
 

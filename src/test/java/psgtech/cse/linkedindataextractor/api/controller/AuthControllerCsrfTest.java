@@ -20,7 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import psgtech.cse.linkedindataextractor.api.security.JwtCookieAuthenticationFilter;
 import psgtech.cse.linkedindataextractor.api.security.JwtService;
-import psgtech.cse.linkedindataextractor.api.security.RedisSessionService;
+import psgtech.cse.linkedindataextractor.api.security.PostgresSessionService;
 import psgtech.cse.linkedindataextractor.api.security.SecurityConfig;
 import psgtech.cse.linkedindataextractor.api.security.SecurityProperties;
 import psgtech.cse.linkedindataextractor.api.service.AuthService;
@@ -39,7 +39,7 @@ class AuthControllerCsrfTest {
     private JwtService jwtService;
 
     @MockitoBean
-    private RedisSessionService sessionService;
+    private PostgresSessionService sessionService;
 
     @MockitoBean
     private SecurityProperties securityProperties;

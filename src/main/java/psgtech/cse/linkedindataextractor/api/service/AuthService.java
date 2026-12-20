@@ -13,8 +13,8 @@ import psgtech.cse.linkedindataextractor.api.dto.AuthDtos.LoginRequest;
 import psgtech.cse.linkedindataextractor.api.dto.AuthDtos.SetupRequest;
 import psgtech.cse.linkedindataextractor.api.security.JwtService;
 import psgtech.cse.linkedindataextractor.api.security.JwtService.JwtPrincipal;
-import psgtech.cse.linkedindataextractor.api.security.RedisRateLimiter;
-import psgtech.cse.linkedindataextractor.api.security.RedisSessionService;
+import psgtech.cse.linkedindataextractor.api.security.PostgresRateLimiter;
+import psgtech.cse.linkedindataextractor.api.security.PostgresSessionService;
 import psgtech.cse.linkedindataextractor.api.security.SecurityProperties;
 import psgtech.cse.linkedindataextractor.core.domain.Admin;
 import psgtech.cse.linkedindataextractor.core.exception.ConflictException;
@@ -27,16 +27,16 @@ public class AuthService {
     private final AdminRepository adminRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
-    private final RedisSessionService sessionService;
-    private final RedisRateLimiter rateLimiter;
+    private final PostgresSessionService sessionService;
+    private final PostgresRateLimiter rateLimiter;
     private final SecurityProperties properties;
 
     public AuthService(
             AdminRepository adminRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            RedisSessionService sessionService,
-            RedisRateLimiter rateLimiter,
+            PostgresSessionService sessionService,
+            PostgresRateLimiter rateLimiter,
             SecurityProperties properties) {
         this.adminRepository = adminRepository;
         this.passwordEncoder = passwordEncoder;

@@ -1,26 +1,25 @@
 import { apiDownload, apiRequest } from './client'
 import type {
-  AccountResponse,
-  AddAccountRequest,
   AdminProfileListResponse,
   AuthResponse,
   BatchIngestRequest,
   BulkRetryRequest,
-  CreateRoutingRequest,
+  CreateInviteRequest,
+  CreateNoteRequest,
   DetailedProfileResponse,
-  EditAccountRequest,
-  EditRoutingRequest,
   EditSettingsRequest,
   IngestRequest,
   IngestResponse,
+  InviteResponse,
   LoginRequest,
-  NotificationResponse,
+  NoteItem,
   PublicProfilePageResponse,
   RetryResponse,
-  RoutingResponse,
   SettingsResponse,
   SetupRequest,
   UpdateFilterRequest,
+  UpdateNoteRequest,
+  WorkersOverviewResponse,
 } from '@/types/api'
 
 export const authApi = {
@@ -71,6 +70,23 @@ export const profilesApi = {
       method: 'POST',
       body,
     }),
+  listNotes: (slug: string) =>
+    apiRequest<NoteItem[]>(`/profile/${encodeURIComponent(slug)}/notes`),
+  addNote: (slug: string, body: CreateNoteRequest) =>
+    apiRequest<NoteItem>(`/profile/${encodeURIComponent(slug)}/notes`, {
+      method: 'POST',
+      body,
+    }),
+  updateNote: (slug: string, noteId: string, body: UpdateNoteRequest) =>
+    apiRequest<NoteItem>(
+      `/profile/${encodeURIComponent(slug)}/notes/${encodeURIComponent(noteId)}`,
+      { method: 'PUT', body },
+    ),
+  deleteNote: (slug: string, noteId: string) =>
+    apiRequest<void>(
+      `/profile/${encodeURIComponent(slug)}/notes/${encodeURIComponent(noteId)}`,
+      { method: 'DELETE' },
+    ),
   exportCsv: () => apiDownload('/profile/export', 'alumni-export.csv'),
 }
 
@@ -89,36 +105,18 @@ export const ingestApi = {
   },
 }
 
-export const accountsApi = {
-  list: () => apiRequest<AccountResponse[]>('/account'),
-  add: (body: AddAccountRequest) =>
-    apiRequest<AccountResponse>('/account/add', { method: 'POST', body }),
-  edit: (body: EditAccountRequest) =>
-    apiRequest<AccountResponse>('/account/edit', { method: 'PUT', body }),
-  delete: (id: string) =>
-    apiRequest<void>(`/account/delete/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-}
-
-export const routingApi = {
-  list: () => apiRequest<RoutingResponse[]>('/routing'),
-  create: (body: CreateRoutingRequest) =>
-    apiRequest<RoutingResponse>('/routing/create', { method: 'POST', body }),
-  edit: (body: EditRoutingRequest) =>
-    apiRequest<RoutingResponse>('/routing/edit', { method: 'PUT', body }),
-  delete: (id: string) =>
-    apiRequest<void>(`/routing/delete/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+export const workersApi = {
+  overview: () => apiRequest<WorkersOverviewResponse>('/workers'),
+  createInvite: (body: CreateInviteRequest) =>
+    apiRequest<InviteResponse>('/workers/invites', { method: 'POST', body }),
+  deleteInvite: (id: string) =>
+    apiRequest<void>(`/workers/invites/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  revoke: (id: string) =>
+    apiRequest<void>(`/workers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
 
 export const settingsApi = {
   get: () => apiRequest<SettingsResponse>('/settings'),
   edit: (body: EditSettingsRequest) =>
     apiRequest<SettingsResponse>('/settings/edit', { method: 'PUT', body }),
-}
-
-export const notificationsApi = {
-  list: () => apiRequest<NotificationResponse[]>('/notifications'),
-  markRead: (id: string) =>
-    apiRequest<void>(`/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),
-  markAllRead: () =>
-    apiRequest<void>('/notifications/read-all', { method: 'POST' }),
 }

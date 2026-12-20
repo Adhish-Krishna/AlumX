@@ -40,11 +40,25 @@ public class SettingsCacheService {
         cache.putAll(fresh);
     }
 
-    public int getInterRequestIntervalSeconds() {
+    public int getWorkerLeaseTimeoutSeconds() {
         String raw = cache.getOrDefault(
-                SettingKey.INTER_REQUEST_INTERVAL_SECONDS.getKeyName(),
-                SettingKey.INTER_REQUEST_INTERVAL_SECONDS.getDefaultValue());
-        return SettingKey.INTER_REQUEST_INTERVAL_SECONDS.parseAndValidate(raw);
+                SettingKey.WORKER_LEASE_TIMEOUT_SECONDS.getKeyName(),
+                SettingKey.WORKER_LEASE_TIMEOUT_SECONDS.getDefaultValue());
+        return SettingKey.WORKER_LEASE_TIMEOUT_SECONDS.parseAndValidate(raw);
+    }
+
+    public int getWorkerSameIpCooldownSeconds() {
+        String raw = cache.getOrDefault(
+                SettingKey.WORKER_SAME_IP_COOLDOWN_SECONDS.getKeyName(),
+                SettingKey.WORKER_SAME_IP_COOLDOWN_SECONDS.getDefaultValue());
+        return SettingKey.WORKER_SAME_IP_COOLDOWN_SECONDS.parseAndValidate(raw);
+    }
+
+    public int getWorkerDailyLimit() {
+        String raw = cache.getOrDefault(
+                SettingKey.WORKER_DAILY_LIMIT.getKeyName(),
+                SettingKey.WORKER_DAILY_LIMIT.getDefaultValue());
+        return SettingKey.WORKER_DAILY_LIMIT.parseAndValidate(raw);
     }
 
     public int getMaxProfileRetries() {

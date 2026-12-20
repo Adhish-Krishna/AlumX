@@ -15,7 +15,6 @@ public class SecurityProperties {
     private boolean cookieSecure = true;
     private String cookieSameSite = "None";
     private String bootstrapSetupToken = "";
-    private String aesMasterKey;
     private String allowedOrigins = "http://localhost:5173";
     private String alumniFrontendOrigin = "http://localhost:3000";
     private int authRateLimitMaxAttempts = 10;
@@ -67,14 +66,6 @@ public class SecurityProperties {
 
     public void setBootstrapSetupToken(String bootstrapSetupToken) {
         this.bootstrapSetupToken = bootstrapSetupToken;
-    }
-
-    public String getAesMasterKey() {
-        return aesMasterKey;
-    }
-
-    public void setAesMasterKey(String aesMasterKey) {
-        this.aesMasterKey = aesMasterKey;
     }
 
     public String getAllowedOrigins() {

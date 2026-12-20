@@ -3,7 +3,6 @@ package psgtech.cse.linkedindataextractor.api.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -23,7 +22,6 @@ import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
 import psgtech.cse.linkedindataextractor.core.exception.ConflictException;
 import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
 import psgtech.cse.linkedindataextractor.core.repository.NoteRepository;
-import psgtech.cse.linkedindataextractor.core.repository.OutboxEventRepository;
 import psgtech.cse.linkedindataextractor.core.repository.PositionRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,14 +30,13 @@ class ProfileServicePublicAndDeleteTest {
     @Mock private AlumniRepository alumniRepository;
     @Mock private PositionRepository positionRepository;
     @Mock private NoteRepository noteRepository;
-    @Mock private OutboxEventRepository outboxEventRepository;
 
     private ProfileService service;
 
     @BeforeEach
     void setUp() {
         service = new ProfileService(
-                alumniRepository, positionRepository, noteRepository, outboxEventRepository, 100, 25, 500);
+                alumniRepository, positionRepository, noteRepository, 100, 25, 500);
     }
 
     @Test
@@ -95,13 +92,12 @@ class ProfileServicePublicAndDeleteTest {
     }
 
     @Test
-    void deleteProfileRemovesOutboxAndAlumni() {
+    void deleteProfileRemovesAlumni() {
         Alumni alumni = new Alumni("john-doe", AlumniStatus.FINISHED, null);
         when(alumniRepository.findById("john-doe")).thenReturn(Optional.of(alumni));
 
         service.deleteProfile("john-doe");
 
-        verify(outboxEventRepository).deleteByAggregateTypeAndAggregateId("ALUMNI", "john-doe");
         verify(alumniRepository).delete(alumni);
     }
 
@@ -113,7 +109,6 @@ class ProfileServicePublicAndDeleteTest {
         assertThatThrownBy(() -> service.deleteProfile("busy-user"))
                 .isInstanceOf(ConflictException.class);
 
-        verify(outboxEventRepository, never()).deleteByAggregateTypeAndAggregateId(any(), eq("busy-user"));
         verify(alumniRepository, never()).delete(any());
     }
 }

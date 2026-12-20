@@ -14,4 +14,6 @@ public interface PositionRepository extends JpaRepository<Position, UUID> {
 
     @EntityGraph(attributePaths = {"company"})
     List<Position> findByAlumniUrlOrderByCreatedAtDesc(String url);
+
+    void deleteByAlumniUrl(String url);
 }

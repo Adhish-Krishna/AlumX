@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AlumX</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <!-- View 1: Initial Setup -->
+    <section id="viewSetup" class="view hidden">
+      <header class="header">
+        <div class="header-left">
+          <img src="logo.svg" width="24" height="24" alt="" />
+          <span class="wordmark">Alum<span class="x">X</span></span>
+        </div>
+      </header>
+      <p class="intro">Connect this browser to your AlumX server.</p>
+      <form id="setupForm" class="form" novalidate>
+        <div class="field">
+          <label for="serverUrlInput">Server URL</label>
+          <input
+            id="serverUrlInput"
+            type="url"
+            placeholder="https://alumx.example.com"
+            autocomplete="off"
+          />
+        </div>
+        <div class="field">
+          <label for="inviteCodeInput">Invite Code</label>
+          <div class="input-wrap">
+            <input
+              id="inviteCodeInput"
+              class="has-action"
+              type="password"
+              placeholder="Paste invite code"
+              autocomplete="off"
+            />
+            <button id="toggleCodeBtn" class="field-action" type="button">Show</button>
+          </div>
+        </div>
+        <div id="setupError" class="error-box hidden" role="alert"></div>
+        <button id="connectBtn" type="submit" class="btn btn-primary">Connect</button>
+      </form>
+    </section>
+
+    <!-- View 2: Main Popup -->
+    <section id="viewMain" class="view hidden">
+      <header class="header">
+        <div class="header-left">
+          <img src="logo.svg" width="24" height="24" alt="" />
+          <span class="wordmark">Alum<span class="x">X</span></span>
+        </div>
+        <div class="header-right">
+          <span id="statusPill" class="pill paused"><span class="dot"></span><span id="statusPillLabel">Paused</span></span>
+          <button id="openSettingsBtn" type="button" class="icon-btn" aria-label="Settings">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="statusStrip" class="status-strip">
+        <div class="status-top">
+          <span id="statusTitle" class="status-title">Paused</span>
+          <span id="countdownText" class="countdown hidden"></span>
+        </div>
+        <p id="statusDesc" class="status-desc">Profiles won't open until you resume.</p>
+      </div>
+
+      <button id="toggleRunBtn" type="button" class="btn btn-primary">Resume</button>
+    </section>
+
+    <!-- View 3: Settings -->
+    <section id="viewSettings" class="view hidden">
+      <header class="header">
+        <div class="header-left">
+          <button id="backBtn" type="button" class="icon-btn back" aria-label="Back">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 12H5"></path>
+              <path d="m12 19-7-7 7-7"></path>
+            </svg>
+          </button>
+          <span class="view-title">Settings</span>
+        </div>
+      </header>
+
+      <div class="intervals">
+        <div class="field">
+          <label for="minPauseInput">Min pause (sec)</label>
+          <input id="minPauseInput" type="number" min="2" max="600" />
+        </div>
+        <div class="field">
+          <label for="maxPauseInput">Max pause (sec)</label>
+          <input id="maxPauseInput" type="number" min="2" max="600" />
+        </div>
+        <div class="helper-row">
+          <span id="intervalHelper">Random pause between min and max.</span>
+          <span id="savedBadge" class="saved hidden">Saved</span>
+        </div>
+      </div>
+
+      <div class="disconnect-wrap">
+        <button id="disconnectBtn" type="button" class="btn-disconnect">Disconnect from server</button>
+        <div id="disconnectConfirm" class="confirm-row hidden">
+          <span class="confirm-label">Disconnect?</span>
+          <div class="confirm-actions">
+            <button id="cancelDisconnectBtn" type="button" class="btn-mini neutral">Cancel</button>
+            <button id="confirmDisconnectBtn" type="button" class="btn-mini danger">Disconnect</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

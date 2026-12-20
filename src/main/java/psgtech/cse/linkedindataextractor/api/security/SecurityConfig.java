@@ -56,13 +56,14 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfRepo)
                         .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
-                        .ignoringRequestMatchers("/auth/setup", "/auth/login"))
+                        .ignoringRequestMatchers("/auth/setup", "/auth/login", "/worker/**"))
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/auth/csrf").permitAll()
                         .requestMatchers("/actuator/**").denyAll()
                         .requestMatchers(HttpMethod.POST, "/auth/setup", "/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/worker/register", "/worker/lease", "/worker/submit").permitAll()
                         .requestMatchers(HttpMethod.GET, "/profile").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
@@ -98,6 +99,15 @@ public class SecurityConfig {
         profileCors.setAllowedHeaders(List.of("Content-Type", "Accept"));
         profileCors.setAllowCredentials(false);
         source.registerCorsConfiguration("/profile", profileCors);
+
+        // Allow Chrome / Firefox browser extension origins to call token-protected /worker/** endpoints
+        CorsConfiguration workerCors = new CorsConfiguration();
+        workerCors.setAllowedOriginPatterns(List.of("chrome-extension://*", "moz-extension://*"));
+        workerCors.setAllowedMethods(List.of("POST", "OPTIONS"));
+        workerCors.setAllowedHeaders(List.of("Content-Type", "Accept", "Authorization"));
+        workerCors.setExposedHeaders(List.of("X-Alumx-Limit-Reached"));
+        workerCors.setAllowCredentials(false);
+        source.registerCorsConfiguration("/worker/**", workerCors);
 
         // Strict admin origin allowlist for all other endpoints
         CorsConfiguration adminCors = new CorsConfiguration();

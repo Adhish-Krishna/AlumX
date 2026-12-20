@@ -25,15 +25,15 @@ class SettingsServiceTest {
 
     @Test
     void validatesAllowlistedSettingAndReloadsCache() {
-        var setting = new Setting("inter_request_interval_seconds", "30");
-        when(repository.findByName("inter_request_interval_seconds")).thenReturn(Optional.of(setting));
-        when(cache.snapshot()).thenReturn(Map.of("inter_request_interval_seconds", "45"));
+        var setting = new Setting("worker_lease_timeout_seconds", "300");
+        when(repository.findByName("worker_lease_timeout_seconds")).thenReturn(Optional.of(setting));
+        when(cache.snapshot()).thenReturn(Map.of("worker_lease_timeout_seconds", "180"));
 
         var response = new SettingsService(repository, cache).edit(
-                new EditSettingsRequest(Map.of("inter_request_interval_seconds", "45")));
+                new EditSettingsRequest(Map.of("worker_lease_timeout_seconds", "180")));
 
-        assertThat(setting.getValue()).isEqualTo("45");
-        assertThat(response.settings()).containsEntry("inter_request_interval_seconds", "45");
+        assertThat(setting.getValue()).isEqualTo("180");
+        assertThat(response.settings()).containsEntry("worker_lease_timeout_seconds", "180");
         verify(repository).flush();
         verify(cache).reload();
     }
@@ -49,9 +49,9 @@ class SettingsServiceTest {
     void rejectsOutOfRangeSettingValues() {
         var service = new SettingsService(repository, cache);
         assertThatThrownBy(() -> service.edit(
-                new EditSettingsRequest(Map.of("inter_request_interval_seconds", "0"))))
+                new EditSettingsRequest(Map.of("worker_lease_timeout_seconds", "5"))))
                 .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("between 1 and 86400");
+                .hasMessageContaining("between 30 and 3600");
     }
 
     @Test

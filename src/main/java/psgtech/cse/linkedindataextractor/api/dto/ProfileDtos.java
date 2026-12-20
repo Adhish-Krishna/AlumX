@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
 
 public final class ProfileDtos {
@@ -42,6 +43,24 @@ public final class ProfileDtos {
             boolean latest) {
     }
 
+    public record NoteItem(
+            UUID id,
+            String note,
+            Instant createdAt) {
+    }
+
+    public record CreateNoteRequest(
+            @NotBlank(message = "Note must not be blank")
+            @Size(max = 2000, message = "Note must be at most 2000 characters")
+            String note) {
+    }
+
+    public record UpdateNoteRequest(
+            @NotBlank(message = "Note must not be blank")
+            @Size(max = 2000, message = "Note must be at most 2000 characters")
+            String note) {
+    }
+
     public record DetailedProfileResponse(
             String slug,
             String linkedInUrl,
@@ -56,6 +75,7 @@ public final class ProfileDtos {
             String error,
             List<PositionItem> positions,
             List<String> notes,
+            List<NoteItem> noteItems,
             Instant createdAt,
             Instant updatedAt) {
     }

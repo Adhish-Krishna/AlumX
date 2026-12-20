@@ -35,6 +35,11 @@ public interface AlumniRepository extends JpaRepository<Alumni, String> {
             + "ORDER BY scheduled ASC NULLS LAST, created_at ASC, url ASC FOR UPDATE", nativeQuery = true)
     List<Alumni> findScheduledForUpdate();
 
+    @Query(value = "SELECT * FROM alumni WHERE status = 'SCHEDULED' AND (scheduled IS NULL OR scheduled <= :now) "
+            + "ORDER BY scheduled ASC NULLS FIRST, created_at ASC, url ASC LIMIT 1 FOR UPDATE SKIP LOCKED",
+            nativeQuery = true)
+    Optional<Alumni> findNextDueForLease(@Param("now") Instant now);
+
     @Query("SELECT MAX(a.scheduled) FROM Alumni a WHERE a.status = :status")
     Optional<Instant> findMaxScheduledByStatus(@Param("status") AlumniStatus status);
 

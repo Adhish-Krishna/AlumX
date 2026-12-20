@@ -28,11 +28,6 @@ spring:
     locations: classpath:db/migration
     baseline-on-migrate: false
 
-  data:
-    redis:
-      url: ${REDIS_URL:redis://localhost:6379}
-      timeout: 5s
-
   servlet:
     multipart:
       max-file-size: 2MB
@@ -63,11 +58,13 @@ app:
     cookie-secure: ${COOKIE_SECURE:true}
     cookie-same-site: ${COOKIE_SAME_SITE:None}
     bootstrap-setup-token: ${BOOTSTRAP_SETUP_TOKEN:}
-    aes-master-key: ${AES_MASTER_KEY}
     allowed-origins: ${ALLOWED_ORIGINS:http://localhost:5173}
     alumni-frontend-origin: ${ALUMNI_FRONTEND_ORIGIN:http://localhost:3000}
     auth-rate-limit-max-attempts: ${AUTH_RATE_LIMIT_MAX_ATTEMPTS:10}
     auth-rate-limit-window-seconds: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:300}
+  worker:
+    online-window-seconds: ${WORKER_ONLINE_WINDOW_SECONDS:120}
+    invite-expiration-hours: ${WORKER_INVITE_EXPIRATION_HOURS:48}
   ingest:
     max-batch-size: 500
     max-csv-rows: 1000

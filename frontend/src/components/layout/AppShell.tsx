@@ -1,20 +1,17 @@
 import {
-  Bell,
-  GitBranch,
+  Laptop,
   LogOut,
   Menu,
   Moon,
   PlusCircle,
   Settings,
   Sun,
-  UserCheck,
   Users,
   X,
 } from 'lucide-react'
 import { motion } from 'motion/react'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { accountsApi, notificationsApi } from '@/api/endpoints'
 import { BrandLogo } from '@/components/ui/BrandLogo'
 import { BrandWordmark } from '@/components/ui/BrandWordmark'
 import { Switch } from '@/components/ui/switch'
@@ -25,9 +22,7 @@ import { cn } from '@/lib/utils'
 const navItems = [
   { to: '/profiles', label: 'Profiles', icon: Users },
   { to: '/ingest', label: 'Add Profiles', icon: PlusCircle },
-  { to: '/accounts', label: 'Accounts', icon: UserCheck },
-  { to: '/routing', label: 'Account Order', icon: GitBranch },
-  { to: '/notifications', label: 'Notifications', icon: Bell },
+  { to: '/workers', label: 'Workers', icon: Laptop },
 ]
 
 function AnimatedNavItem({
@@ -88,37 +83,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { logout } = useAuth()
   const navigate = useNavigate()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [unreadCount, setUnreadCount] = useState(0)
-  const [needsAccountSetup, setNeedsAccountSetup] = useState(false)
-
-  const refreshUnread = useCallback(() => {
-    notificationsApi
-      .list()
-      .then((list) => setUnreadCount(list.filter((n) => !n.read).length))
-      .catch(() => {
-        // Ignore transient fetch errors in nav badge
-      })
-  }, [])
-
-  const refreshAccountsStatus = useCallback(() => {
-    accountsApi
-      .list()
-      .then((list) => setNeedsAccountSetup(list.length === 0))
-      .catch(() => {
-        // Ignore transient fetch errors
-      })
-  }, [])
-
-  useEffect(() => {
-    refreshUnread()
-    refreshAccountsStatus()
-    window.addEventListener('alumx:notifications-updated', refreshUnread)
-    window.addEventListener('alumx:accounts-updated', refreshAccountsStatus)
-    return () => {
-      window.removeEventListener('alumx:notifications-updated', refreshUnread)
-      window.removeEventListener('alumx:accounts-updated', refreshAccountsStatus)
-    }
-  }, [refreshUnread, refreshAccountsStatus])
 
   const handleLogout = async () => {
     await logout()
@@ -151,19 +115,6 @@ export function AppShell({ children }: { children: ReactNode }) {
               label={label}
               icon={icon}
               onClick={() => setMobileOpen(false)}
-              badge={
-                to === '/accounts' && needsAccountSetup ? (
-                  <span
-                    className="block h-2 w-2 rounded-full bg-amber-500 dark:bg-lime-400"
-                    title="Connect your first LinkedIn account"
-                    aria-label="Account setup recommended"
-                  />
-                ) : to === '/notifications' && unreadCount > 0 ? (
-                  <span className="rounded-full bg-red-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-red-600 tabular-nums dark:text-red-400">
-                    {unreadCount}
-                  </span>
-                ) : undefined
-              }
             />
           ))}
         </nav>

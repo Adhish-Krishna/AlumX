@@ -17,12 +17,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class JwtCookieAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
-    private final RedisSessionService sessionService;
+    private final PostgresSessionService sessionService;
     private final SecurityProperties properties;
 
     public JwtCookieAuthenticationFilter(
             JwtService jwtService,
-            RedisSessionService sessionService,
+            PostgresSessionService sessionService,
             SecurityProperties properties) {
         this.jwtService = jwtService;
         this.sessionService = sessionService;

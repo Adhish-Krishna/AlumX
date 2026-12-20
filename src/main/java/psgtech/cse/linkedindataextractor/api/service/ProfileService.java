@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
@@ -19,26 +20,26 @@ import org.springframework.transaction.annotation.Transactional;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.AdminProfileCounts;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.AdminProfileListResponse;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.BulkRetryRequest;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.CreateNoteRequest;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.DetailedProfileResponse;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.NoteItem;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.PositionItem;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.PublicAlumniProfileResponse;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.PublicProfilePageResponse;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.RetryResponse;
 import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.UpdateFilterRequest;
+import psgtech.cse.linkedindataextractor.api.dto.ProfileDtos.UpdateNoteRequest;
 import psgtech.cse.linkedindataextractor.api.validation.CsvSanitizer;
 import psgtech.cse.linkedindataextractor.api.validation.LinkedInUrlValidator;
 import psgtech.cse.linkedindataextractor.core.domain.Alumni;
 import psgtech.cse.linkedindataextractor.core.domain.AlumniStatus;
 import psgtech.cse.linkedindataextractor.core.domain.Note;
-import psgtech.cse.linkedindataextractor.core.domain.OutboxEvent;
-import psgtech.cse.linkedindataextractor.core.domain.OutboxStatus;
 import psgtech.cse.linkedindataextractor.core.domain.Position;
 import psgtech.cse.linkedindataextractor.core.exception.BadRequestException;
 import psgtech.cse.linkedindataextractor.core.exception.ConflictException;
 import psgtech.cse.linkedindataextractor.core.exception.ResourceNotFoundException;
 import psgtech.cse.linkedindataextractor.core.repository.AlumniRepository;
 import psgtech.cse.linkedindataextractor.core.repository.NoteRepository;
-import psgtech.cse.linkedindataextractor.core.repository.OutboxEventRepository;
 import psgtech.cse.linkedindataextractor.core.repository.PositionRepository;
 
 @Service
@@ -47,7 +48,6 @@ public class ProfileService {
     private final AlumniRepository alumniRepository;
     private final PositionRepository positionRepository;
     private final NoteRepository noteRepository;
-    private final OutboxEventRepository outboxEventRepository;
     private final int maxPageLimit;
     private final int defaultPageLimit;
     private final int maxBulkRetrySize;
@@ -56,14 +56,12 @@ public class ProfileService {
             AlumniRepository alumniRepository,
             PositionRepository positionRepository,
             NoteRepository noteRepository,
-            OutboxEventRepository outboxEventRepository,
             @Value("${app.profile.max-page-limit:100}") int maxPageLimit,
             @Value("${app.profile.default-page-limit:25}") int defaultPageLimit,
             @Value("${app.profile.max-bulk-retry-size:500}") int maxBulkRetrySize) {
         this.alumniRepository = alumniRepository;
         this.positionRepository = positionRepository;
         this.noteRepository = noteRepository;
-        this.outboxEventRepository = outboxEventRepository;
         this.maxPageLimit = maxPageLimit;
         this.defaultPageLimit = defaultPageLimit;
         this.maxBulkRetrySize = maxBulkRetrySize;
@@ -136,7 +134,6 @@ public class ProfileService {
                     "Wait for this lookup to finish before deleting.");
         }
 
-        outboxEventRepository.deleteByAggregateTypeAndAggregateId("ALUMNI", slug);
         alumniRepository.delete(alumni);
     }
 
@@ -164,8 +161,12 @@ public class ProfileService {
                                 Collectors.toList())));
 
         Map<String, List<String>> notesBySlug = new HashMap<>();
+        Map<String, List<NoteItem>> noteItemsBySlug = new HashMap<>();
         for (Note note : noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(slugs)) {
-            notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
+            String url = note.getAlumni().getUrl();
+            notesBySlug.computeIfAbsent(url, k -> new ArrayList<>()).add(note.getNote());
+            noteItemsBySlug.computeIfAbsent(url, k -> new ArrayList<>())
+                    .add(new NoteItem(note.getId(), note.getNote(), note.getCreatedAt()));
         }
 
         long scheduled = 0;
@@ -201,6 +202,7 @@ public class ProfileService {
                     a.getError(),
                     positionsBySlug.getOrDefault(a.getUrl(), List.of()),
                     notesBySlug.getOrDefault(a.getUrl(), List.of()),
+                    noteItemsBySlug.getOrDefault(a.getUrl(), List.of()),
                     a.getCreatedAt(),
                     a.getUpdatedAt()));
         }
@@ -243,9 +245,12 @@ public class ProfileService {
                         p.isLatest()))
                 .toList();
 
-        List<String> notes = noteRepository.findByAlumniUrlOrderByCreatedAtAsc(slug)
-                .stream()
+        List<Note> noteEntities = noteRepository.findByAlumniUrlOrderByCreatedAtAsc(slug);
+        List<String> notes = noteEntities.stream()
                 .map(Note::getNote)
+                .toList();
+        List<NoteItem> noteItems = noteEntities.stream()
+                .map(n -> new NoteItem(n.getId(), n.getNote(), n.getCreatedAt()))
                 .toList();
 
         return new DetailedProfileResponse(
@@ -262,8 +267,54 @@ public class ProfileService {
                 alumni.getError(),
                 positions,
                 notes,
+                noteItems,
                 alumni.getCreatedAt(),
                 alumni.getUpdatedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public List<NoteItem> listNotes(String rawId) {
+        String slug = LinkedInUrlValidator.validateAndNormalizeSlug(rawId);
+        if (!alumniRepository.existsById(slug)) {
+            throw new ResourceNotFoundException("PROFILE_NOT_FOUND", "Profile not found");
+        }
+        return noteRepository.findByAlumniUrlOrderByCreatedAtAsc(slug)
+                .stream()
+                .map(n -> new NoteItem(n.getId(), n.getNote(), n.getCreatedAt()))
+                .toList();
+    }
+
+    @Transactional
+    public NoteItem addNote(String rawId, CreateNoteRequest request) {
+        String slug = LinkedInUrlValidator.validateAndNormalizeSlug(rawId);
+        Alumni alumni = alumniRepository.findById(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("PROFILE_NOT_FOUND", "Profile not found"));
+        Note saved = noteRepository.save(new Note(alumni, request.note().trim()));
+        return new NoteItem(saved.getId(), saved.getNote(), saved.getCreatedAt());
+    }
+
+    @Transactional
+    public NoteItem updateNote(String rawId, UUID noteId, UpdateNoteRequest request) {
+        String slug = LinkedInUrlValidator.validateAndNormalizeSlug(rawId);
+        Note note = noteRepository.findById(noteId)
+                .orElseThrow(() -> new ResourceNotFoundException("NOTE_NOT_FOUND", "Note not found"));
+        if (!note.getAlumni().getUrl().equals(slug)) {
+            throw new ResourceNotFoundException("NOTE_NOT_FOUND", "Note not found for this profile");
+        }
+        note.setNote(request.note().trim());
+        Note saved = noteRepository.save(note);
+        return new NoteItem(saved.getId(), saved.getNote(), saved.getCreatedAt());
+    }
+
+    @Transactional
+    public void deleteNote(String rawId, UUID noteId) {
+        String slug = LinkedInUrlValidator.validateAndNormalizeSlug(rawId);
+        Note note = noteRepository.findById(noteId)
+                .orElseThrow(() -> new ResourceNotFoundException("NOTE_NOT_FOUND", "Note not found"));
+        if (!note.getAlumni().getUrl().equals(slug)) {
+            throw new ResourceNotFoundException("NOTE_NOT_FOUND", "Note not found for this profile");
+        }
+        noteRepository.delete(note);
     }
 
     @Transactional
@@ -272,29 +323,23 @@ public class ProfileService {
         Alumni alumni = alumniRepository.findById(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("PROFILE_NOT_FOUND", "Profile not found"));
 
-        if (alumni.getStatus() != AlumniStatus.FAILED) {
+        if (alumni.getStatus() != AlumniStatus.FAILED && alumni.getStatus() != AlumniStatus.FINISHED) {
             throw new ConflictException(
-                    "PROFILE_NOT_FAILED",
-                    "Only FAILED profiles can be retried; current status is " + alumni.getStatus());
+                    "PROFILE_NOT_RETRYABLE",
+                    "Only FAILED or FINISHED profiles can be retried; current status is " + alumni.getStatus());
         }
         alumni.setStatus(AlumniStatus.SCHEDULED);
         alumni.setScheduled(null);
         alumni.setError(null);
         alumni.setRetryCount(0);
         alumniRepository.save(alumni);
-        ensurePendingOutbox(slug);
         return new RetryResponse(1);
     }
 
     @Transactional
     public RetryResponse retryBulk(BulkRetryRequest request) {
         if (request.retryAllFailed()) {
-            List<String> failedSlugs = alumniRepository.findByStatus(AlumniStatus.FAILED)
-                    .stream()
-                    .map(Alumni::getUrl)
-                    .toList();
             int count = alumniRepository.bulkRetryAllFailed();
-            failedSlugs.forEach(this::ensurePendingOutbox);
             return new RetryResponse(count);
         }
         if (request.urls() == null || request.urls().isEmpty()) {
@@ -311,20 +356,8 @@ public class ProfileService {
                 .map(ProfileService::normalizeSlugOrUrl)
                 .distinct()
                 .toList();
-        List<String> failedSlugs = alumniRepository.findAllByUrlIn(slugs)
-                .stream()
-                .filter(a -> a.getStatus() == AlumniStatus.FAILED)
-                .map(Alumni::getUrl)
-                .toList();
         int count = alumniRepository.bulkRetryFailedByUrls(slugs);
-        failedSlugs.forEach(this::ensurePendingOutbox);
         return new RetryResponse(count);
-    }
-
-    private void ensurePendingOutbox(String slug) {
-        if (!outboxEventRepository.existsByAggregateIdAndStatus(slug, OutboxStatus.PENDING)) {
-            outboxEventRepository.save(new OutboxEvent("ALUMNI", slug, "RETRY", "{}"));
-        }
     }
 
     @Transactional(readOnly = true)

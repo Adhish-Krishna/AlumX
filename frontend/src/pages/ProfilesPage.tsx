@@ -4,17 +4,19 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   Trash2,
   UserCheck,
+  X,
 } from 'lucide-react'
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/client'
-import { accountsApi, profilesApi } from '@/api/endpoints'
+import { profilesApi, workersApi } from '@/api/endpoints'
 import { TableSkeleton } from '@/components/ui/app-loader'
 import { Pill, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -27,14 +29,13 @@ import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { allowHttpsUrl } from '@/lib/linkedin'
 import { formatIst } from '@/lib/time'
-import type { AlumniStatus, DetailedProfileResponse } from '@/types/api'
+import type { AlumniStatus, DetailedProfileResponse, NoteItem } from '@/types/api'
 
 type TabFilter = 'ALL' | AlumniStatus | 'NEEDS_REVIEW'
 
 const STATUS_TABS: { value: TabFilter; label: string; tip?: string }[] = [
   { value: 'ALL', label: 'All' },
   { value: 'SCHEDULED', label: 'Scheduled', tip: 'Waiting for its scheduled lookup time.' },
-  { value: 'PENDING', label: 'Queued', tip: 'Waiting in line for an available LinkedIn account.' },
   { value: 'PROCESSING', label: 'Running', tip: 'Currently fetching profile details.' },
   { value: 'FINISHED', label: 'Finished' },
   { value: 'FAILED', label: 'Failed' },
@@ -97,6 +98,8 @@ const ProfileRow = memo(function ProfileRow({
   const latest = profile.positions.find((p) => p.latest) ?? profile.positions[0]
   const safePic = allowHttpsUrl(profile.profilePic)
   const isFailed = profile.status === 'FAILED'
+  const isFinished = profile.status === 'FINISHED'
+  const canRetry = isFailed || isFinished
   const isProcessing = profile.status === 'PROCESSING'
   const isNotMatched = profile.filterMatched === false
   const timeIso = getDisplayTimeIso(profile)
@@ -203,16 +206,7 @@ const ProfileRow = memo(function ProfileRow({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="inline-flex items-center justify-end gap-1.5">
-          {isFailed ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onRetry(profile.slug)}
-              disabled={retrying}
-            >
-              {retrying ? 'Retrying...' : 'Retry'}
-            </Button>
-          ) : isNotMatched ? (
+          {!isFailed && isNotMatched ? (
             <Button
               variant="outline"
               size="sm"
@@ -223,6 +217,23 @@ const ProfileRow = memo(function ProfileRow({
               {approving ? 'Saving...' : 'Approve'}
             </Button>
           ) : null}
+          {canRetry && (
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-7 w-7"
+              onClick={() => onRetry(profile.slug)}
+              disabled={retrying}
+              aria-label={
+                isFinished
+                  ? `Retry ${profile.name ?? profile.slug}`
+                  : `Retry ${profile.name ?? profile.slug}`
+              }
+              title={isFinished ? 'Re-fetch and update profile' : 'Retry failed lookup'}
+            >
+              <RotateCcw className={retrying ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
+            </Button>
+          )}
           <Button
             variant="destructiveGhost"
             size="icon"
@@ -258,6 +269,10 @@ export function ProfilesPage() {
   const [deleteTarget, setDeleteTarget] = useState<DetailedProfileResponse | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [drawerYear, setDrawerYear] = useState('')
+  const [newNoteText, setNewNoteText] = useState('')
+  const [savingNote, setSavingNote] = useState(false)
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
+  const [editingNoteText, setEditingNoteText] = useState('')
   const [undoToast, setUndoToast] = useState<{ slug: string; name: string; prevYear: number | null } | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(25)
@@ -266,13 +281,15 @@ export function ProfilesPage() {
     setLoading(true)
     setError(null)
     try {
-      const [res, accounts] = await Promise.all([
+      const [res, overview] = await Promise.all([
         profilesApi.listAdmin(),
-        accountsApi.list().catch(() => null),
+        workersApi.overview().catch(() => null),
       ])
       setProfiles(res.items)
-      if (accounts !== null) {
-        setHasAccount(accounts.length > 0)
+      if (overview !== null) {
+        setHasAccount(
+          overview.workers.some((w) => w.status !== 'REVOKED' && w.status !== 'DISCONNECTED'),
+        )
       }
       setSelectedSlugs(new Set())
     } catch (err) {
@@ -288,7 +305,10 @@ export function ProfilesPage() {
 
   useEffect(() => {
     setDrawerYear(activeProfile?.year ? String(activeProfile.year) : '')
-  }, [activeProfile])
+    setNewNoteText('')
+    setEditingNoteId(null)
+    setEditingNoteText('')
+  }, [activeProfile?.slug])
 
   useEffect(() => {
     if (!undoToast) return
@@ -481,6 +501,74 @@ export function ProfilesPage() {
     void applyFilterUpdate(activeProfile, false, activeProfile.year, false, false)
   }
 
+  const syncProfileNotes = useCallback((slug: string, items: NoteItem[]) => {
+    const strings = items.map((item) => item.note)
+    setProfiles((curr) =>
+      curr.map((p) => (p.slug === slug ? { ...p, notes: strings, noteItems: items } : p)),
+    )
+    setActiveProfile((curr) =>
+      curr && curr.slug === slug ? { ...curr, notes: strings, noteItems: items } : curr,
+    )
+  }, [])
+
+  const handleAddNote = async () => {
+    if (!activeProfile) return
+    const trimmed = newNoteText.trim()
+    if (!trimmed) return
+    setSavingNote(true)
+    setError(null)
+    try {
+      const created = await profilesApi.addNote(activeProfile.slug, { note: trimmed })
+      const next = [...(activeProfile.noteItems ?? []), created]
+      syncProfileNotes(activeProfile.slug, next)
+      setNewNoteText('')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to add note.')
+    } finally {
+      setSavingNote(false)
+    }
+  }
+
+  const handleSaveNoteEdit = async (noteId: string) => {
+    if (!activeProfile) return
+    const trimmed = editingNoteText.trim()
+    if (!trimmed) return
+    setSavingNote(true)
+    setError(null)
+    try {
+      const updated = await profilesApi.updateNote(activeProfile.slug, noteId, { note: trimmed })
+      const next = (activeProfile.noteItems ?? []).map((item) =>
+        item.id === noteId ? updated : item,
+      )
+      syncProfileNotes(activeProfile.slug, next)
+      setEditingNoteId(null)
+      setEditingNoteText('')
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update note.')
+    } finally {
+      setSavingNote(false)
+    }
+  }
+
+  const handleDeleteNote = async (noteId: string) => {
+    if (!activeProfile) return
+    setSavingNote(true)
+    setError(null)
+    try {
+      await profilesApi.deleteNote(activeProfile.slug, noteId)
+      const next = (activeProfile.noteItems ?? []).filter((item) => item.id !== noteId)
+      syncProfileNotes(activeProfile.slug, next)
+      if (editingNoteId === noteId) {
+        setEditingNoteId(null)
+        setEditingNoteText('')
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to delete note.')
+    } finally {
+      setSavingNote(false)
+    }
+  }
+
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return
     setDeleting(true)
@@ -545,12 +633,12 @@ export function ProfilesPage() {
                 Get started in 2 quick steps
               </h2>
               <p className="mt-1 text-xs text-zinc-600 dark:text-[#A1A1AA]">
-                1. Connect a LinkedIn account (automatically set as your primary lookup account) · 2. Add alumni profile links.
+                1. Pair a student browser extension worker · 2. Add alumni profile links.
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <Button size="sm" onClick={() => navigate('/accounts')}>
-                Connect Account
+              <Button size="sm" onClick={() => navigate('/workers')}>
+                Pair Worker
               </Button>
               <Button size="sm" variant="outline" onClick={() => navigate('/ingest')}>
                 Add Profiles
@@ -908,13 +996,25 @@ export function ProfilesPage() {
                     </Pill>
                   )}
                 </div>
-                {activeProfile.status === 'FAILED' && (
+                {(activeProfile.status === 'FAILED' || activeProfile.status === 'FINISHED') && (
                   <Button
                     size="sm"
+                    variant="outline"
                     onClick={() => void handleRetrySingle(activeProfile.slug)}
                     disabled={retryingSlug === activeProfile.slug}
                   >
-                    {retryingSlug === activeProfile.slug ? 'Retrying...' : 'Retry Profile'}
+                    <RotateCcw
+                      className={
+                        retryingSlug === activeProfile.slug
+                          ? 'h-3.5 w-3.5 animate-spin'
+                          : 'h-3.5 w-3.5'
+                      }
+                    />
+                    {retryingSlug === activeProfile.slug
+                      ? 'Scheduling...'
+                      : activeProfile.status === 'FINISHED'
+                        ? 'Re-fetch Profile'
+                        : 'Retry Profile'}
                   </Button>
                 )}
               </div>
@@ -1019,20 +1119,133 @@ export function ProfilesPage() {
                 )}
               </div>
 
-              {activeProfile.notes.length > 0 && (
-                <div>
-                  <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-[#71717A]">
-                    Notes
-                  </div>
-                  <ul className="space-y-1 text-xs text-zinc-700 dark:text-zinc-300">
+              <div>
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-[#71717A]">
+                  Notes ({(activeProfile.noteItems ?? activeProfile.notes).length})
+                </div>
+
+                {(activeProfile.noteItems?.length ?? 0) > 0 ? (
+                  <ul className="mb-2.5 space-y-2 text-xs text-zinc-700 dark:text-zinc-300">
+                    {activeProfile.noteItems!.map((item) => (
+                      <li
+                        key={item.id}
+                        className="rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-2 dark:border-[#27272A] dark:bg-[#18181B]"
+                      >
+                        {editingNoteId === item.id ? (
+                          <div className="space-y-2">
+                            <Input
+                              value={editingNoteText}
+                              onChange={(e) => setEditingNoteText(e.target.value)}
+                              maxLength={2000}
+                              disabled={savingNote}
+                              className="h-8 bg-white text-xs dark:bg-[#111113]"
+                              aria-label="Edit note"
+                            />
+                            <div className="flex justify-end gap-1.5">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-7 px-2 text-[11px]"
+                                disabled={savingNote}
+                                onClick={() => {
+                                  setEditingNoteId(null)
+                                  setEditingNoteText('')
+                                }}
+                              >
+                                <X className="h-3 w-3" />
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="h-7 px-2 text-[11px]"
+                                disabled={savingNote || !editingNoteText.trim()}
+                                onClick={() => void handleSaveNoteEdit(item.id)}
+                              >
+                                <Check className="h-3 w-3" />
+                                Save
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">
+                              {item.note}
+                            </span>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-6 w-6 text-zinc-500 hover:text-zinc-900 dark:text-[#A1A1AA] dark:hover:text-[#FAFAFA]"
+                                aria-label="Edit note"
+                                title="Edit note"
+                                disabled={savingNote}
+                                onClick={() => {
+                                  setEditingNoteId(item.id)
+                                  setEditingNoteText(item.note)
+                                }}
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="destructiveGhost"
+                                size="icon"
+                                className="h-6 w-6"
+                                aria-label="Delete note"
+                                title="Delete note"
+                                disabled={savingNote}
+                                onClick={() => void handleDeleteNote(item.id)}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : activeProfile.notes.length > 0 ? (
+                  <ul className="mb-2.5 space-y-1 text-xs text-zinc-700 dark:text-zinc-300">
                     {activeProfile.notes.map((n, i) => (
                       <li key={i} className="rounded bg-zinc-100 px-2.5 py-1.5 dark:bg-[#18181B]">
                         {n}
                       </li>
                     ))}
                   </ul>
-                </div>
-              )}
+                ) : (
+                  <p className="mb-2.5 text-xs text-zinc-500 dark:text-[#71717A]">No notes yet.</p>
+                )}
+
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void handleAddNote()
+                  }}
+                >
+                  <Input
+                    value={newNoteText}
+                    onChange={(e) => setNewNoteText(e.target.value)}
+                    placeholder="Add a note..."
+                    maxLength={2000}
+                    disabled={savingNote}
+                    className="h-8 text-xs"
+                    aria-label="New note"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={savingNote || !newNoteText.trim()}
+                    className="h-8 shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </Button>
+                </form>
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 pt-3 dark:border-[#27272A]">
                 <div className="text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">

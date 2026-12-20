@@ -7,14 +7,12 @@ import { TooltipProvider } from '@/components/ui/info-tip'
 import { AuthProvider, useAuth } from '@/context/AuthContext'
 import { ThemeProvider } from '@/context/ThemeContext'
 
-const AccountsPage = lazy(() => import('@/pages/AccountsPage').then((m) => ({ default: m.AccountsPage })))
 const IngestPage = lazy(() => import('@/pages/IngestPage').then((m) => ({ default: m.IngestPage })))
 const LoginPage = lazy(() => import('@/pages/LoginPage').then((m) => ({ default: m.LoginPage })))
-const NotificationsPage = lazy(() => import('@/pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })))
 const ProfilesPage = lazy(() => import('@/pages/ProfilesPage').then((m) => ({ default: m.ProfilesPage })))
-const RoutingPage = lazy(() => import('@/pages/RoutingPage').then((m) => ({ default: m.RoutingPage })))
 const SettingsPage = lazy(() => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })))
 const SetupPage = lazy(() => import('@/pages/SetupPage').then((m) => ({ default: m.SetupPage })))
+const WorkersPage = lazy(() => import('@/pages/WorkersPage').then((m) => ({ default: m.WorkersPage })))
 
 function PageFallback() {
   return (
@@ -93,9 +91,7 @@ export function App() {
                 <Route element={<ProtectedLayout />}>
                   <Route path="/profiles" element={<ProfilesPage />} />
                   <Route path="/ingest" element={<IngestPage />} />
-                  <Route path="/accounts" element={<AccountsPage />} />
-                  <Route path="/routing" element={<RoutingPage />} />
-                  <Route path="/notifications" element={<NotificationsPage />} />
+                  <Route path="/workers" element={<WorkersPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/profiles" replace />} />

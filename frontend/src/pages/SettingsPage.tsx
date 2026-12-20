@@ -13,7 +13,9 @@ import type {
   ProfileFilter,
 } from '@/types/api'
 
-const DEFAULT_INTERVAL = '30'
+const DEFAULT_LEASE_TIMEOUT = '300'
+const DEFAULT_IP_COOLDOWN = '10'
+const DEFAULT_DAILY_LIMIT = '30'
 const DEFAULT_MAX_RETRIES = '1'
 
 const FIELD_OPTIONS: { value: FilterField; label: string; numeric?: boolean }[] = [
@@ -69,7 +71,9 @@ const selectClass =
   'h-9 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 text-xs text-zinc-950 focus:border-lime-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#FAFAFA] dark:focus:border-lime-400'
 
 export function SettingsPage() {
-  const [interval, setInterval] = useState(DEFAULT_INTERVAL)
+  const [leaseTimeout, setLeaseTimeout] = useState(DEFAULT_LEASE_TIMEOUT)
+  const [ipCooldown, setIpCooldown] = useState(DEFAULT_IP_COOLDOWN)
+  const [dailyLimit, setDailyLimit] = useState(DEFAULT_DAILY_LIMIT)
   const [maxRetries, setMaxRetries] = useState(DEFAULT_MAX_RETRIES)
   const [filterLogic, setFilterLogic] = useState<FilterLogic>('AND')
   const [conditions, setConditions] = useState<FilterCondition[]>([])
@@ -84,7 +88,9 @@ export function SettingsPage() {
       .get()
       .then((res) => {
         if (!active) return
-        setInterval(res.settings.inter_request_interval_seconds ?? DEFAULT_INTERVAL)
+        setLeaseTimeout(res.settings.worker_lease_timeout_seconds ?? DEFAULT_LEASE_TIMEOUT)
+        setIpCooldown(res.settings.worker_same_ip_cooldown_seconds ?? DEFAULT_IP_COOLDOWN)
+        setDailyLimit(res.settings.worker_daily_limit ?? DEFAULT_DAILY_LIMIT)
         setMaxRetries(res.settings.max_profile_retries ?? DEFAULT_MAX_RETRIES)
         const parsed = parseFilterJson(res.settings.profile_filter)
         setFilterLogic(parsed.logic)
@@ -130,9 +136,17 @@ export function SettingsPage() {
   }
 
   const validate = (): string | null => {
-    const parsedInterval = Number(interval.trim())
-    if (!Number.isInteger(parsedInterval) || parsedInterval < 1 || parsedInterval > 86400) {
-      return 'Delay between requests must be an integer between 1 and 86,400 seconds.'
+    const parsedLease = Number(leaseTimeout.trim())
+    if (!Number.isInteger(parsedLease) || parsedLease < 30 || parsedLease > 3600) {
+      return 'Lease timeout must be an integer between 30 and 3,600 seconds.'
+    }
+    const parsedCooldown = Number(ipCooldown.trim())
+    if (!Number.isInteger(parsedCooldown) || parsedCooldown < 0 || parsedCooldown > 600) {
+      return 'Same-IP cooldown must be an integer between 0 and 600 seconds.'
+    }
+    const parsedDailyLimit = Number(dailyLimit.trim())
+    if (!Number.isInteger(parsedDailyLimit) || parsedDailyLimit < 1 || parsedDailyLimit > 500) {
+      return 'Daily limit per worker must be an integer between 1 and 500.'
     }
     const parsedRetries = Number(maxRetries.trim())
     if (!Number.isInteger(parsedRetries) || parsedRetries < 0 || parsedRetries > 100) {
@@ -186,12 +200,16 @@ export function SettingsPage() {
     try {
       const res = await settingsApi.edit({
         settings: {
-          inter_request_interval_seconds: String(Number(interval.trim())),
+          worker_lease_timeout_seconds: String(Number(leaseTimeout.trim())),
+          worker_same_ip_cooldown_seconds: String(Number(ipCooldown.trim())),
+          worker_daily_limit: String(Number(dailyLimit.trim())),
           max_profile_retries: String(Number(maxRetries.trim())),
           profile_filter: serializedFilter,
         },
       })
-      setInterval(res.settings.inter_request_interval_seconds ?? interval)
+      setLeaseTimeout(res.settings.worker_lease_timeout_seconds ?? leaseTimeout)
+      setIpCooldown(res.settings.worker_same_ip_cooldown_seconds ?? ipCooldown)
+      setDailyLimit(res.settings.worker_daily_limit ?? dailyLimit)
       setMaxRetries(res.settings.max_profile_retries ?? maxRetries)
       const parsed = parseFilterJson(res.settings.profile_filter)
       setFilterLogic(parsed.logic)
@@ -205,7 +223,9 @@ export function SettingsPage() {
   }
 
   const handleReset = () => {
-    setInterval(DEFAULT_INTERVAL)
+    setLeaseTimeout(DEFAULT_LEASE_TIMEOUT)
+    setIpCooldown(DEFAULT_IP_COOLDOWN)
+    setDailyLimit(DEFAULT_DAILY_LIMIT)
     setMaxRetries(DEFAULT_MAX_RETRIES)
     setFilterLogic('AND')
     setConditions([])
@@ -250,21 +270,61 @@ export function SettingsPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label
-                htmlFor="setting-interval"
+                htmlFor="setting-daily-limit"
                 className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
               >
-                Delay between requests (seconds)
+                Daily limit per worker
               </label>
               <NumberInput
-                id="setting-interval"
+                id="setting-daily-limit"
                 min={1}
-                max={86400}
-                value={interval}
-                onChange={setInterval}
+                max={500}
+                value={dailyLimit}
+                onChange={setDailyLimit}
                 disabled={loading || saving}
               />
               <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
-                Allowed: 1–86,400s · Default: 30s
+                1–500 · Resets 12:00 AM IST · Default: 30
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="setting-lease"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
+                Lease timeout (sec)
+              </label>
+              <NumberInput
+                id="setting-lease"
+                min={30}
+                max={3600}
+                value={leaseTimeout}
+                onChange={setLeaseTimeout}
+                disabled={loading || saving}
+              />
+              <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
+                30–3,600s · Default: 300s
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="setting-cooldown"
+                className="mb-1.5 block text-xs font-medium text-zinc-700 dark:text-zinc-300"
+              >
+                Same-IP cooldown (sec)
+              </label>
+              <NumberInput
+                id="setting-cooldown"
+                min={0}
+                max={600}
+                value={ipCooldown}
+                onChange={setIpCooldown}
+                disabled={loading || saving}
+              />
+              <p className="mt-1.5 text-[11px] text-zinc-500 tabular-nums dark:text-[#71717A]">
+                0–600s · Default: 10s
               </p>
             </div>
 

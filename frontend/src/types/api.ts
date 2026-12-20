@@ -51,6 +51,20 @@ export interface PositionItem {
   latest: boolean
 }
 
+export interface NoteItem {
+  id: string
+  note: string
+  createdAt: string
+}
+
+export interface CreateNoteRequest {
+  note: string
+}
+
+export interface UpdateNoteRequest {
+  note: string
+}
+
 export interface DetailedProfileResponse {
   slug: string
   linkedInUrl: string
@@ -65,6 +79,7 @@ export interface DetailedProfileResponse {
   error: string | null
   positions: PositionItem[]
   notes: string[]
+  noteItems?: NoteItem[]
   createdAt: string
   updatedAt: string
 }
@@ -122,74 +137,44 @@ export interface IngestResponse {
   duplicateCount: number
 }
 
-export interface AddAccountRequest {
-  name: string
-  cookie: string
-  userAgent: string
-  rateLimit: number
-  interval: RateLimitInterval
+export type WorkerStatus = 'ACTIVE' | 'PAUSED' | 'BLOCKED' | 'DISCONNECTED' | 'REVOKED'
+
+export interface CreateInviteRequest {
+  label: string
+  expiresInHours?: number
 }
 
-export interface EditAccountRequest {
+export interface InviteResponse {
   id: string
-  name: string
-  cookie?: string | null
-  userAgent: string
-  rateLimit: number
-  interval: RateLimitInterval
-}
-
-export interface AccountResponse {
-  id: string
-  name: string
-  rateLimit: number
-  interval: RateLimitInterval
-  blocked: boolean
-  consecutiveErrors: number
-  blockedAt: string | null
-  blockedReason: string | null
-  createdAt: string
-  updatedAt: string
-}
-
-export interface NotificationResponse {
-  id: string
-  accountId: string
-  accountName: string
-  type: string
-  message: string
-  read: boolean
+  label: string
+  inviteCode: string
+  expiresAt: string
   createdAt: string
 }
 
-export interface RoutingChainItemRequest {
-  accountId: string
-  position: number
-}
-
-export interface CreateRoutingRequest {
-  name: string
-  chain: RoutingChainItemRequest[]
-}
-
-export interface EditRoutingRequest {
+export interface ActiveInviteSummary {
   id: string
-  name: string
-  chain: RoutingChainItemRequest[]
-}
-
-export interface RoutingChainItemResponse {
-  accountId: string
-  accountName: string
-  position: number
-}
-
-export interface RoutingResponse {
-  id: string
-  name: string
-  chain: RoutingChainItemResponse[]
+  label: string
+  expiresAt: string
   createdAt: string
-  updatedAt: string
+}
+
+export interface WorkerSummaryResponse {
+  id: string
+  name: string
+  status: WorkerStatus
+  online: boolean
+  lastIp: string | null
+  lastSeenAt: string | null
+  activeSlug: string | null
+  todayCount: number
+  dailyLimit: number
+  createdAt: string
+}
+
+export interface WorkersOverviewResponse {
+  workers: WorkerSummaryResponse[]
+  invites: ActiveInviteSummary[]
 }
 
 export interface SettingsResponse {
