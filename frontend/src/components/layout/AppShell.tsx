@@ -8,7 +8,7 @@ import {
   Sun,
   Users,
   X,
-} from 'lucide-react'
+} from '@/components/ui/animated-icons'
 import { motion } from 'motion/react'
 import { useState, type ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'

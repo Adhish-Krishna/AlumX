@@ -311,7 +311,7 @@ export function IngestPage() {
             Duplicates are skipped automatically
           </span>
           <Button type="submit" disabled={submitting}>
-            {submitting ? 'Ingesting...' : 'Ingest Profiles'}
+            {submitting ? 'Adding...' : 'Add Profiles'}
           </Button>
         </div>
       </form>

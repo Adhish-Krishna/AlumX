@@ -9,6 +9,7 @@ export type EmptyIllustration =
   | 'accounts'
   | 'routing'
   | 'notifications'
+  | 'workers'
 
 function IllustrationSvg({ kind }: { kind: EmptyIllustration }) {
   switch (kind) {
@@ -77,6 +78,15 @@ function IllustrationSvg({ kind }: { kind: EmptyIllustration }) {
           <path d="M39 66a5 5 0 0010 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           <path d="M18 35c-2 4-2 9 0 13M70 35c2 4 2 9 0 13" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.35" />
           <circle cx="58" cy="24" r="3.5" className="fill-lime-400" />
+        </svg>
+      )
+    case 'workers':
+      return (
+        <svg viewBox="0 0 88 88" className="h-20 w-20 text-zinc-900 dark:text-zinc-100" fill="none" aria-hidden="true">
+          <rect x="18" y="22" width="52" height="34" rx="5" className="fill-zinc-100 dark:fill-[#18181B]" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M12 62h64l-4 6H16l-4-6z" className="fill-white dark:fill-[#111113]" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          <path d="M34 39h20" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" opacity="0.5" />
+          <circle cx="66" cy="22" r="5" className="fill-lime-400 stroke-white dark:stroke-[#111113]" strokeWidth="2" />
         </svg>
       )
   }

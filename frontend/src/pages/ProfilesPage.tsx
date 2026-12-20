@@ -1,3 +1,7 @@
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ApiError } from '@/api/client'
+import { profilesApi, workersApi } from '@/api/endpoints'
 import {
   Check,
   ChevronLeft,
@@ -6,17 +10,12 @@ import {
   ExternalLink,
   Pencil,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   Trash2,
   UserCheck,
   X,
-} from 'lucide-react'
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { ApiError } from '@/api/client'
-import { profilesApi, workersApi } from '@/api/endpoints'
+} from '@/components/ui/animated-icons'
 import { TableSkeleton } from '@/components/ui/app-loader'
 import { Pill, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,8 +24,10 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
 import { InfoTip } from '@/components/ui/info-tip'
 import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { usePolling } from '@/hooks/usePolling'
 import { allowHttpsUrl } from '@/lib/linkedin'
 import { formatIst } from '@/lib/time'
 import type { AlumniStatus, DetailedProfileResponse, NoteItem } from '@/types/api'
@@ -277,9 +278,11 @@ export function ProfilesPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(25)
 
-  const loadProfiles = useCallback(async () => {
-    setLoading(true)
-    setError(null)
+  const loadProfiles = useCallback(async ({ background = false } = {}) => {
+    if (!background) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const [res, overview] = await Promise.all([
         profilesApi.listAdmin(),
@@ -291,24 +294,30 @@ export function ProfilesPage() {
           overview.workers.some((w) => w.status !== 'REVOKED' && w.status !== 'DISCONNECTED'),
         )
       }
-      setSelectedSlugs(new Set())
+      if (!background) {
+        setSelectedSlugs(new Set())
+      }
+      setError(null)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load profiles.')
+      if (!background) {
+        setError(err instanceof ApiError ? err.message : 'Failed to load profiles.')
+      }
     } finally {
-      setLoading(false)
+      if (!background) {
+        setLoading(false)
+      }
     }
   }, [])
 
-  useEffect(() => {
-    void loadProfiles()
-  }, [loadProfiles])
+  usePolling(loadProfiles, 10_000)
 
-  useEffect(() => {
-    setDrawerYear(activeProfile?.year ? String(activeProfile.year) : '')
+  const handleOpenProfile = useCallback((profile: DetailedProfileResponse) => {
+    setActiveProfile(profile)
+    setDrawerYear(profile.year ? String(profile.year) : '')
     setNewNoteText('')
     setEditingNoteId(null)
     setEditingNoteText('')
-  }, [activeProfile?.slug])
+  }, [])
 
   useEffect(() => {
     if (!undoToast) return
@@ -659,10 +668,6 @@ export function ProfilesPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => void loadProfiles()} disabled={loading}>
-            <RefreshCw className={loading ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
-            Refresh
-          </Button>
           <Button variant="outline" onClick={handleExport} disabled={exporting}>
             <Download className="h-3.5 w-3.5" />
             {exporting ? 'Exporting...' : 'Export CSV'}
@@ -751,7 +756,10 @@ export function ProfilesPage() {
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]">
+      <ScrollArea
+        orientation="horizontal"
+        className="rounded-lg border border-zinc-200 bg-white dark:border-[#27272A] dark:bg-[#111113]"
+      >
         <table className="w-full min-w-[1040px] border-collapse text-left">
           <thead>
             <tr className="border-b border-zinc-200 dark:border-[#27272A]">
@@ -849,7 +857,7 @@ export function ProfilesPage() {
                   retrying={retryingSlug === profile.slug}
                   approving={approvingSlug === profile.slug}
                   onSelect={toggleSelect}
-                  onOpen={setActiveProfile}
+                  onOpen={handleOpenProfile}
                   onRetry={handleRetrySingle}
                   onApprove={handleApproveFromRow}
                   onDelete={setDeleteTarget}
@@ -858,7 +866,7 @@ export function ProfilesPage() {
             )}
           </tbody>
         </table>
-      </div>
+      </ScrollArea>
 
       {!loading && totalItems > 0 && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-500 dark:text-[#A1A1AA]">

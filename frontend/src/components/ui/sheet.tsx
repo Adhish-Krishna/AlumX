@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from '@animate-ui/react/primitives/radix-ui'
-import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { X } from '@/components/ui/animated-icons'
+import { ScrollArea } from '@/components/ui/scroll-area'
 
 export const Sheet = DialogPrimitive.Root
 
@@ -35,7 +36,9 @@ export function SheetContent({
             <X className="h-4 w-4" />
           </DialogPrimitive.Close>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <ScrollArea orientation="vertical" className="flex-1" viewportClassName="px-5 py-4">
+          {children}
+        </ScrollArea>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   )

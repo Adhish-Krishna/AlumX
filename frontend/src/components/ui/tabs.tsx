@@ -1,5 +1,6 @@
 import { Tabs as TabsPrimitive } from '@animate-ui/react/primitives/radix-ui'
 import type { ComponentPropsWithoutRef } from 'react'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
 
 export const Tabs = TabsPrimitive.Root
@@ -9,13 +10,15 @@ export function TabsList({
   ...props
 }: ComponentPropsWithoutRef<typeof TabsPrimitive.List>) {
   return (
-    <TabsPrimitive.List
-      className={cn(
-        'flex items-center gap-5 border-b border-zinc-200 dark:border-[#27272A] overflow-x-auto',
-        className,
-      )}
-      {...props}
-    />
+    <ScrollArea orientation="horizontal" className="w-full">
+      <TabsPrimitive.List
+        className={cn(
+          'flex min-w-max items-center gap-5 border-b border-zinc-200 dark:border-[#27272A]',
+          className,
+        )}
+        {...props}
+      />
+    </ScrollArea>
   )
 }
 

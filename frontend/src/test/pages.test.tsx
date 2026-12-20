@@ -563,5 +563,23 @@ describe('Frontend pages', () => {
     fireEvent.click(revokedTab)
     expect(await screen.findByText('Revoked User')).toBeInTheDocument()
     expect(screen.queryByText('Left User')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument()
+  })
+
+  it('shows visual empty state on WorkersPage when a tab has no workers', async () => {
+    vi.spyOn(workersApi, 'overview').mockResolvedValue({
+      workers: [],
+      invites: [],
+    })
+
+    render(wrap(<WorkersPage />))
+
+    expect(await screen.findByText('No connected workers yet')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument()
+
+    const disconnectedTab = screen.getByRole('tab', { name: /^Disconnected\s*0$/i })
+    fireEvent.mouseDown(disconnectedTab)
+    fireEvent.click(disconnectedTab)
+    expect(await screen.findByText('No disconnected workers')).toBeInTheDocument()
   })
 })

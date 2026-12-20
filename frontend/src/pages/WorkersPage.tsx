@@ -1,13 +1,16 @@
-import { Check, Copy, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import { ApiError } from '@/api/client'
 import { workersApi } from '@/api/endpoints'
+import { Check, Copy, Plus, Trash2 } from '@/components/ui/animated-icons'
 import { Pill } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { EmptyState } from '@/components/ui/empty-state'
 import { InfoTip } from '@/components/ui/info-tip'
 import { Input } from '@/components/ui/input'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { usePolling } from '@/hooks/usePolling'
 import type { ActiveInviteSummary, InviteResponse, WorkerSummaryResponse } from '@/types/api'
 
 type WorkerTab = 'CONNECTED' | 'DISCONNECTED' | 'REVOKED'
@@ -38,24 +41,24 @@ export function WorkersPage() {
   const [activeTab, setActiveTab] = useState<WorkerTab>('CONNECTED')
   const [error, setError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ background = false } = {}) => {
     try {
       const res = await workersApi.overview()
       setWorkers(res.workers)
       setInvites(res.invites)
       setError(null)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load workers.')
+      if (!background) {
+        setError(err instanceof ApiError ? err.message : 'Failed to load workers.')
+      }
     } finally {
-      setLoading(false)
+      if (!background) {
+        setLoading(false)
+      }
     }
   }, [])
 
-  useEffect(() => {
-    load()
-    const timer = window.setInterval(load, 15_000)
-    return () => window.clearInterval(timer)
-  }, [load])
+  usePolling(load, 10_000)
 
   const handleCreateInvite = async (e: FormEvent) => {
     e.preventDefault()
@@ -134,10 +137,6 @@ export function WorkersPage() {
             Pair student browser extensions with a one-time invite code. Workers join and leave anytime.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-          <RefreshCw className="h-3.5 w-3.5" />
-          Refresh
-        </Button>
       </div>
 
       {error && (
@@ -229,15 +228,25 @@ export function WorkersPage() {
           {loading ? (
             <p className="px-5 py-8 text-center text-xs text-zinc-500">Loading workers...</p>
           ) : visibleWorkers.length === 0 ? (
-            <p className="px-5 py-8 text-center text-xs text-zinc-500">
-              {activeTab === 'CONNECTED'
-                ? 'No active workers connected. Generate an invite code above and paste it into the extension.'
-                : activeTab === 'DISCONNECTED'
-                  ? 'No disconnected workers yet.'
-                  : 'No revoked workers yet.'}
-            </p>
+            <EmptyState
+              illustration="workers"
+              title={
+                activeTab === 'CONNECTED'
+                  ? 'No connected workers yet'
+                  : activeTab === 'DISCONNECTED'
+                    ? 'No disconnected workers'
+                    : 'No revoked workers'
+              }
+              description={
+                activeTab === 'CONNECTED'
+                  ? 'Generate an invite code above and paste it into the extension to start.'
+                  : activeTab === 'DISCONNECTED'
+                    ? 'Workers that disconnect themselves will appear here.'
+                    : 'Revoked workers are kept here for history.'
+              }
+            />
           ) : (
-            <div className="overflow-x-auto">
+            <ScrollArea orientation="horizontal">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-zinc-200 bg-zinc-50 text-[11px] text-zinc-500 dark:border-[#27272A] dark:bg-[#18181B] dark:text-[#A1A1AA]">
                   <tr>
@@ -325,7 +334,7 @@ export function WorkersPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollArea>
           )}
         </div>
       </section>
