@@ -28,8 +28,13 @@ public final class ProfileDtos {
             @JsonProperty("notes") List<String> notes) {
     }
 
+    public record PublicAlumniYearGroup(
+            Integer year,
+            List<PublicAlumniProfileResponse> profiles) {
+    }
+
     public record PublicProfilePageResponse(
-            List<PublicAlumniProfileResponse> items,
+            List<PublicAlumniYearGroup> groups,
             int page,
             int limit,
             long total,
@@ -92,7 +97,11 @@ public final class ProfileDtos {
 
     public record AdminProfileListResponse(
             List<DetailedProfileResponse> items,
-            AdminProfileCounts counts) {
+            AdminProfileCounts counts,
+            int page,
+            int limit,
+            long total,
+            boolean hasNext) {
     }
 
     public record UpdateFilterRequest(

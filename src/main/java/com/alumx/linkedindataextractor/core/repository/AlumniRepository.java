@@ -13,7 +13,7 @@ import org.springframework.data.repository.query.Param;
 import com.alumx.linkedindataextractor.core.domain.Alumni;
 import com.alumx.linkedindataextractor.core.domain.AlumniStatus;
 
-public interface AlumniRepository extends JpaRepository<Alumni, String> {
+public interface AlumniRepository extends JpaRepository<Alumni, String>, AlumniRepositoryCustom {
 
     Page<Alumni> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
@@ -21,6 +21,33 @@ public interface AlumniRepository extends JpaRepository<Alumni, String> {
 
     Page<Alumni> findByStatusAndFilterMatchedOrderByCreatedAtDesc(
             AlumniStatus status, Boolean filterMatched, Pageable pageable);
+
+    @Query("SELECT a FROM Alumni a WHERE a.status = :status "
+            + "ORDER BY a.year DESC NULLS LAST, a.createdAt DESC, a.url ASC")
+    Page<Alumni> findPublicOrdered(@Param("status") AlumniStatus status, Pageable pageable);
+
+    @Query("SELECT a FROM Alumni a WHERE a.status = :status AND a.filterMatched = :matched "
+            + "ORDER BY a.year DESC NULLS LAST, a.createdAt DESC, a.url ASC")
+    Page<Alumni> findPublicOrderedByMatched(
+            @Param("status") AlumniStatus status,
+            @Param("matched") Boolean matched,
+            Pageable pageable);
+
+    @Query("SELECT a FROM Alumni a ORDER BY a.createdAt DESC, a.url ASC")
+    Page<Alumni> findAdminOrdered(Pageable pageable);
+
+    @Query("SELECT a FROM Alumni a WHERE a.status = :status ORDER BY a.createdAt DESC, a.url ASC")
+    Page<Alumni> findAdminOrderedByStatus(@Param("status") AlumniStatus status, Pageable pageable);
+
+    @Query("SELECT a FROM Alumni a WHERE a.filterMatched = :matched ORDER BY a.createdAt DESC, a.url ASC")
+    Page<Alumni> findAdminOrderedByMatched(@Param("matched") Boolean matched, Pageable pageable);
+
+    @Query("SELECT a FROM Alumni a WHERE a.status = :status AND a.filterMatched = :matched "
+            + "ORDER BY a.createdAt DESC, a.url ASC")
+    Page<Alumni> findAdminOrderedByStatusAndMatched(
+            @Param("status") AlumniStatus status,
+            @Param("matched") Boolean matched,
+            Pageable pageable);
 
     List<Alumni> findAllByUrlIn(Collection<String> urls);
 

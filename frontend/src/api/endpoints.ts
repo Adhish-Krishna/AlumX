@@ -1,6 +1,8 @@
 import { apiDownload, apiRequest } from './client'
 import type {
+  AdminListParams,
   AdminProfileListResponse,
+  AdminProfileSearchParams,
   AuthResponse,
   BatchIngestRequest,
   BulkRetryRequest,
@@ -13,6 +15,7 @@ import type {
   InviteResponse,
   LoginRequest,
   NoteItem,
+  ProfileSearchParams,
   PublicProfilePageResponse,
   RetryResponse,
   SettingsResponse,
@@ -40,6 +43,21 @@ export const authApi = {
   logout: () => apiRequest<AuthResponse>('/auth/logout', { method: 'POST' }),
 }
 
+function buildSearchQuery(params: AdminProfileSearchParams): string {
+  const qs = new URLSearchParams()
+  if (params.q !== undefined && params.q.trim() !== '') qs.set('q', params.q.trim())
+  if (params.name !== undefined && params.name.trim() !== '') qs.set('name', params.name.trim())
+  if (params.company !== undefined && params.company.trim() !== '') qs.set('company', params.company.trim())
+  if (params.position !== undefined && params.position.trim() !== '') qs.set('position', params.position.trim())
+  if (params.education !== undefined && params.education.trim() !== '') qs.set('education', params.education.trim())
+  if (params.year !== undefined) qs.set('year', String(params.year))
+  if (params.status !== undefined) qs.set('status', params.status)
+  if (params.matched !== undefined) qs.set('matched', String(params.matched))
+  if (params.limit !== undefined) qs.set('limit', String(params.limit))
+  if (params.page !== undefined) qs.set('page', String(params.page))
+  return qs.toString()
+}
+
 export const profilesApi = {
   listPublic: (limit = 25, page = 0, matched?: boolean) => {
     const params = new URLSearchParams({ limit: String(limit), page: String(page) })
@@ -48,8 +66,27 @@ export const profilesApi = {
       omitCredentials: true,
     })
   },
-  listAdmin: () =>
-    apiRequest<AdminProfileListResponse>('/profile/admin'),
+  searchPublic: (params: ProfileSearchParams = {}) => {
+    const qs = buildSearchQuery(params)
+    const suffix = qs ? `?${qs}` : ''
+    return apiRequest<PublicProfilePageResponse>(`/profile/search${suffix}`, {
+      omitCredentials: true,
+    })
+  },
+  listAdmin: (params: AdminListParams = {}) => {
+    const qs = new URLSearchParams()
+    if (params.limit !== undefined) qs.set('limit', String(params.limit))
+    if (params.page !== undefined) qs.set('page', String(params.page))
+    if (params.status !== undefined) qs.set('status', params.status)
+    if (params.matched !== undefined) qs.set('matched', String(params.matched))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return apiRequest<AdminProfileListResponse>(`/profile/admin${suffix}`)
+  },
+  searchAdmin: (params: AdminProfileSearchParams = {}) => {
+    const qs = buildSearchQuery(params)
+    const suffix = qs ? `?${qs}` : ''
+    return apiRequest<AdminProfileListResponse>(`/profile/admin/search${suffix}`)
+  },
   getDetailed: (slug: string) =>
     apiRequest<DetailedProfileResponse>(`/profile/${encodeURIComponent(slug)}`),
   updateFilter: (slug: string, body: UpdateFilterRequest) =>

@@ -36,8 +36,13 @@ export interface PublicAlumniProfileResponse {
   notes: string[]
 }
 
+export interface PublicAlumniYearGroup {
+  year: number | null
+  profiles: PublicAlumniProfileResponse[]
+}
+
 export interface PublicProfilePageResponse {
-  items: PublicAlumniProfileResponse[]
+  groups: PublicAlumniYearGroup[]
   page: number
   limit: number
   total: number
@@ -97,6 +102,33 @@ export interface AdminProfileCounts {
 export interface AdminProfileListResponse {
   items: DetailedProfileResponse[]
   counts: AdminProfileCounts
+  page: number
+  limit: number
+  total: number
+  hasNext: boolean
+}
+
+export interface AdminListParams {
+  limit?: number
+  page?: number
+  status?: AlumniStatus
+  matched?: boolean
+}
+
+export interface ProfileSearchParams {
+  q?: string
+  name?: string
+  company?: string
+  position?: string
+  education?: string
+  year?: number
+  matched?: boolean
+  limit?: number
+  page?: number
+}
+
+export interface AdminProfileSearchParams extends ProfileSearchParams {
+  status?: AlumniStatus
 }
 
 export interface UpdateFilterRequest {

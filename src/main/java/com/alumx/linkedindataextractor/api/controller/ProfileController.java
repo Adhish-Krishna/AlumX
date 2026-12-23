@@ -28,6 +28,7 @@ import com.alumx.linkedindataextractor.api.dto.ProfileDtos.RetryResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.UpdateFilterRequest;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.UpdateNoteRequest;
 import com.alumx.linkedindataextractor.api.service.ProfileService;
+import com.alumx.linkedindataextractor.core.domain.AlumniStatus;
 
 @RestController
 @RequestMapping("/profile")
@@ -47,9 +48,44 @@ public class ProfileController {
         return ResponseEntity.ok(profileService.listPublicProfiles(limit, page, matched));
     }
 
+    @GetMapping("/search")
+    public ResponseEntity<PublicProfilePageResponse> searchPublicProfiles(
+            @RequestParam(value = "q", required = false) String q,
+            @RequestParam(value = "name", required = false) String name,
+            @RequestParam(value = "company", required = false) String company,
+            @RequestParam(value = "position", required = false) String position,
+            @RequestParam(value = "education", required = false) String education,
+            @RequestParam(value = "year", required = false) Integer year,
+            @RequestParam(value = "matched", required = false) Boolean matched,
+            @RequestParam(value = "limit", required = false) Integer limit,
+            @RequestParam(value = "page", required = false) Integer page) {
+        return ResponseEntity.ok(profileService.searchPublicProfiles(
+                q, name, company, position, education, year, matched, limit, page));
+    }
+
     @GetMapping("/admin")
-    public ResponseEntity<AdminProfileListResponse> listAdminProfiles() {
-        return ResponseEntity.ok(profileService.listAdminProfiles());
+    public ResponseEntity<AdminProfileListResponse> listAdminProfiles(
+            @RequestParam(value = "limit", required = false) Integer limit,
+            @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "status", required = false) AlumniStatus status,
+            @RequestParam(value = "matched", required = false) Boolean matched) {
+        return ResponseEntity.ok(profileService.listAdminProfiles(limit, page, status, matched));
+    }
+
+    @GetMapping("/admin/search")
+    public ResponseEntity<AdminProfileListResponse> searchAdminProfiles(
+            @RequestParam(value = "q", required = false) String q,
+            @RequestParam(value = "name", required = false) String name,
+            @RequestParam(value = "company", required = false) String company,
+            @RequestParam(value = "position", required = false) String position,
+            @RequestParam(value = "education", required = false) String education,
+            @RequestParam(value = "year", required = false) Integer year,
+            @RequestParam(value = "status", required = false) AlumniStatus status,
+            @RequestParam(value = "matched", required = false) Boolean matched,
+            @RequestParam(value = "limit", required = false) Integer limit,
+            @RequestParam(value = "page", required = false) Integer page) {
+        return ResponseEntity.ok(profileService.searchAdminProfiles(
+                q, name, company, position, education, year, status, matched, limit, page));
     }
 
     @GetMapping("/{id}")

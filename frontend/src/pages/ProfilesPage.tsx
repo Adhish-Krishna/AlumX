@@ -1,4 +1,4 @@
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError } from '@/api/client'
 import { profilesApi, workersApi } from '@/api/endpoints'
@@ -30,7 +30,12 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { usePolling } from '@/hooks/usePolling'
 import { allowHttpsUrl } from '@/lib/linkedin'
 import { formatIst } from '@/lib/time'
-import type { AlumniStatus, DetailedProfileResponse, NoteItem } from '@/types/api'
+import type {
+  AdminProfileCounts,
+  AlumniStatus,
+  DetailedProfileResponse,
+  NoteItem,
+} from '@/types/api'
 
 type TabFilter = 'ALL' | AlumniStatus | 'NEEDS_REVIEW'
 
@@ -255,12 +260,22 @@ const ProfileRow = memo(function ProfileRow({
 export function ProfilesPage() {
   const navigate = useNavigate()
   const [profiles, setProfiles] = useState<DetailedProfileResponse[]>([])
+  const [serverCounts, setServerCounts] = useState<AdminProfileCounts>({
+    all: 0,
+    scheduled: 0,
+    pending: 0,
+    processing: 0,
+    finished: 0,
+    failed: 0,
+    needsReview: 0,
+  })
+  const [totalItems, setTotalItems] = useState(0)
   const [hasAccount, setHasAccount] = useState<boolean | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<TabFilter>('ALL')
   const [search, setSearch] = useState('')
-  const deferredSearch = useDeferredValue(search)
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [selectedSlugs, setSelectedSlugs] = useState<Set<string>>(new Set())
   const [retryingSlug, setRetryingSlug] = useState<string | null>(null)
   const [approvingSlug, setApprovingSlug] = useState<string | null>(null)
@@ -277,18 +292,57 @@ export function ProfilesPage() {
   const [undoToast, setUndoToast] = useState<{ slug: string; name: string; prevYear: number | null } | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(25)
+  const reqIdRef = useRef(0)
+  const didMountRef = useRef(false)
+
+  useEffect(() => {
+    const trimmed = search.trim()
+    if (trimmed === debouncedSearch) return
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed)
+      setPage(1)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [search, debouncedSearch])
 
   const loadProfiles = useCallback(async ({ background = false } = {}) => {
+    const reqId = ++reqIdRef.current
     if (!background) {
       setLoading(true)
       setError(null)
     }
     try {
+      const apiPage = Math.max(0, page - 1)
+      const status =
+        statusFilter !== 'ALL' && statusFilter !== 'NEEDS_REVIEW'
+          ? statusFilter
+          : undefined
+      const matched = statusFilter === 'NEEDS_REVIEW' ? false : undefined
+
+      const profilesPromise = debouncedSearch
+        ? profilesApi.searchAdmin({
+            q: debouncedSearch,
+            status,
+            matched,
+            limit: pageSize,
+            page: apiPage,
+          })
+        : profilesApi.listAdmin({
+            status,
+            matched,
+            limit: pageSize,
+            page: apiPage,
+          })
+
       const [res, overview] = await Promise.all([
-        profilesApi.listAdmin(),
+        profilesPromise,
         workersApi.overview().catch(() => null),
       ])
+      if (reqId !== reqIdRef.current) return
+
       setProfiles(res.items)
+      setServerCounts(res.counts)
+      setTotalItems(res.total)
       if (overview !== null) {
         setHasAccount(
           overview.workers.some((w) => w.status !== 'REVOKED' && w.status !== 'DISCONNECTED'),
@@ -299,17 +353,26 @@ export function ProfilesPage() {
       }
       setError(null)
     } catch (err) {
+      if (reqId !== reqIdRef.current) return
       if (!background) {
         setError(err instanceof ApiError ? err.message : 'Failed to load profiles.')
       }
     } finally {
-      if (!background) {
+      if (reqId === reqIdRef.current && !background) {
         setLoading(false)
       }
     }
-  }, [])
+  }, [page, pageSize, statusFilter, debouncedSearch])
 
   usePolling(loadProfiles, 10_000)
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true
+      return
+    }
+    void loadProfiles({ background: false })
+  }, [loadProfiles])
 
   const handleOpenProfile = useCallback((profile: DetailedProfileResponse) => {
     setActiveProfile(profile)
@@ -325,63 +388,27 @@ export function ProfilesPage() {
     return () => window.clearTimeout(timer)
   }, [undoToast])
 
-  const counts = useMemo(() => {
-    const map: Record<TabFilter, number> = {
-      ALL: profiles.length,
-      SCHEDULED: 0,
-      PENDING: 0,
-      PROCESSING: 0,
-      FINISHED: 0,
-      FAILED: 0,
-      NEEDS_REVIEW: 0,
-    }
-    for (const p of profiles) {
-      map[p.status] += 1
-      if (p.filterMatched === false) {
-        map.NEEDS_REVIEW += 1
-      }
-    }
-    return map
-  }, [profiles])
-
-  const filteredProfiles = useMemo(() => {
-    const q = deferredSearch.trim().toLowerCase()
-    return profiles
-      .filter((p) => {
-        if (statusFilter === 'NEEDS_REVIEW') {
-          if (p.filterMatched !== false) return false
-        } else if (statusFilter !== 'ALL' && p.status !== statusFilter) {
-          return false
-        }
-        if (!q) return true
-        const latest = p.positions.find((pos) => pos.latest) ?? p.positions[0]
-        return (
-          p.slug.toLowerCase().includes(q) ||
-          (p.name?.toLowerCase().includes(q) ?? false) ||
-          (latest?.companyName.toLowerCase().includes(q) ?? false) ||
-          (latest?.position.toLowerCase().includes(q) ?? false)
-        )
-      })
-      .sort((a, b) => {
-        const timeA = Date.parse(getDisplayTimeIso(a))
-        const timeB = Date.parse(getDisplayTimeIso(b))
-        return (Number.isNaN(timeA) ? 0 : timeA) - (Number.isNaN(timeB) ? 0 : timeB)
-      })
-  }, [profiles, statusFilter, deferredSearch])
-
-  const failedFiltered = useMemo(
-    () => filteredProfiles.filter((p) => p.status === 'FAILED'),
-    [filteredProfiles],
+  const counts: Record<TabFilter, number> = useMemo(
+    () => ({
+      ALL: serverCounts.all,
+      SCHEDULED: serverCounts.scheduled,
+      PENDING: serverCounts.pending,
+      PROCESSING: serverCounts.processing,
+      FINISHED: serverCounts.finished,
+      FAILED: serverCounts.failed,
+      NEEDS_REVIEW: serverCounts.needsReview,
+    }),
+    [serverCounts],
   )
 
-  const totalItems = filteredProfiles.length
+  const failedFiltered = useMemo(
+    () => profiles.filter((p) => p.status === 'FAILED'),
+    [profiles],
+  )
+
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
   const safePage = Math.min(page, totalPages)
-
-  const paginatedProfiles = useMemo(() => {
-    const start = (safePage - 1) * pageSize
-    return filteredProfiles.slice(start, start + pageSize)
-  }, [filteredProfiles, safePage, pageSize])
+  const paginatedProfiles = profiles
 
   const startItem = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1
   const endItem = Math.min(safePage * pageSize, totalItems)
@@ -462,6 +489,7 @@ export function ProfilesPage() {
         if (showUndo) {
           setUndoToast({ slug: profile.slug, name: profile.name ?? profile.slug, prevYear })
         }
+        void loadProfiles({ background: true })
       } catch (err) {
         setProfiles(prevProfiles)
         setActiveProfile(prevActive)
@@ -470,7 +498,7 @@ export function ProfilesPage() {
         setApprovingSlug(null)
       }
     },
-    [activeProfile, profiles],
+    [activeProfile, profiles, loadProfiles],
   )
 
   const handleApproveFromRow = useCallback(
@@ -585,6 +613,7 @@ export function ProfilesPage() {
     try {
       await profilesApi.delete(deleteTarget.slug)
       setProfiles((curr) => curr.filter((p) => p.slug !== deleteTarget.slug))
+      setTotalItems((prev) => Math.max(0, prev - 1))
       setSelectedSlugs((prev) => {
         if (!prev.has(deleteTarget.slug)) return prev
         const next = new Set(prev)
@@ -595,6 +624,7 @@ export function ProfilesPage() {
         setActiveProfile(null)
       }
       setDeleteTarget(null)
+      void loadProfiles({ background: true })
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to delete profile.')
       setDeleteTarget(null)
@@ -630,7 +660,7 @@ export function ProfilesPage() {
     }
   }
 
-  const hasSearch = search.trim().length > 0
+  const hasSearch = debouncedSearch.length > 0
 
   return (
     <div className={selectedSlugs.size > 0 || undoToast ? 'mx-auto max-w-6xl pb-20' : 'mx-auto max-w-6xl'}>
@@ -733,10 +763,14 @@ export function ProfilesPage() {
           <Input
             value={search}
             onChange={(e) => {
-              setSearch(e.target.value)
-              setPage(1)
+              const next = e.target.value
+              setSearch(next)
+              if (next.trim() === '') {
+                setDebouncedSearch('')
+                setPage(1)
+              }
             }}
-            placeholder="Search name, LinkedIn ID, or company..."
+            placeholder="Search name, company, position, education, year, or ID..."
             className="h-8 pl-8 text-xs"
           />
         </div>
@@ -796,16 +830,24 @@ export function ProfilesPage() {
           <tbody>
             {loading ? (
               <TableSkeleton rows={6} cols={8} />
-            ) : filteredProfiles.length === 0 ? (
+            ) : profiles.length === 0 ? (
               <tr>
                 <td colSpan={8} className="p-0">
                   {hasSearch ? (
                     <EmptyState
                       illustration="search"
                       title="No profiles match your search"
-                      description="Try a different name, LinkedIn ID, or company."
+                      description="Try a different name, company, position, education, year, or ID."
                       action={
-                        <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setSearch('')
+                            setDebouncedSearch('')
+                            setPage(1)
+                          }}
+                        >
                           Clear search
                         </Button>
                       }

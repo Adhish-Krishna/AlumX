@@ -64,7 +64,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/**").denyAll()
                         .requestMatchers(HttpMethod.POST, "/auth/setup", "/auth/login").permitAll()
                         .requestMatchers(HttpMethod.POST, "/worker/register", "/worker/lease", "/worker/submit").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/profile").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/profile", "/profile/search").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, authEx) -> {
@@ -99,6 +99,7 @@ public class SecurityConfig {
         profileCors.setAllowedHeaders(List.of("Content-Type", "Accept"));
         profileCors.setAllowCredentials(false);
         source.registerCorsConfiguration("/profile", profileCors);
+        source.registerCorsConfiguration("/profile/search", profileCors);
 
         // Allow Chrome / Firefox browser extension origins to call token-protected /worker/** endpoints
         CorsConfiguration workerCors = new CorsConfiguration();

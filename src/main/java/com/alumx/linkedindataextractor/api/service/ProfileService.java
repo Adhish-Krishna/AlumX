@@ -6,6 +6,7 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +26,7 @@ import com.alumx.linkedindataextractor.api.dto.ProfileDtos.DetailedProfileRespon
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.NoteItem;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PositionItem;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicAlumniProfileResponse;
+import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicAlumniYearGroup;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicProfilePageResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.RetryResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.UpdateFilterRequest;
@@ -38,12 +40,18 @@ import com.alumx.linkedindataextractor.core.domain.Position;
 import com.alumx.linkedindataextractor.core.exception.BadRequestException;
 import com.alumx.linkedindataextractor.core.exception.ConflictException;
 import com.alumx.linkedindataextractor.core.exception.ResourceNotFoundException;
+import com.alumx.linkedindataextractor.core.repository.AdminStatusCountsProjection;
 import com.alumx.linkedindataextractor.core.repository.AlumniRepository;
+import com.alumx.linkedindataextractor.core.repository.AlumniSearchCriteria;
 import com.alumx.linkedindataextractor.core.repository.NoteRepository;
 import com.alumx.linkedindataextractor.core.repository.PositionRepository;
 
 @Service
 public class ProfileService {
+
+    private static final int MAX_SEARCH_TERM_LENGTH = 100;
+    private static final int MIN_YEAR = 1900;
+    private static final int MAX_YEAR = 2100;
 
     private final AlumniRepository alumniRepository;
     private final PositionRepository positionRepository;
@@ -69,26 +77,45 @@ public class ProfileService {
 
     @Transactional(readOnly = true)
     public PublicProfilePageResponse listPublicProfiles(Integer limit, Integer page, Boolean matched) {
-        int resolvedLimit = limit == null ? defaultPageLimit : limit;
-        int resolvedPage = page == null ? 0 : page;
-        if (resolvedLimit < 1 || resolvedLimit > maxPageLimit) {
-            throw new BadRequestException(
-                    "INVALID_PAGINATION",
-                    "limit must be between 1 and " + maxPageLimit);
-        }
-        if (resolvedPage < 0) {
-            throw new BadRequestException("INVALID_PAGINATION", "page must be >= 0");
-        }
-
-        PageRequest pageable = PageRequest.of(resolvedPage, resolvedLimit);
+        PageRequest pageable = validatePagination(limit, page);
         Page<Alumni> alumniPage = matched == null
-                ? alumniRepository.findByStatusOrderByCreatedAtDesc(AlumniStatus.FINISHED, pageable)
-                : alumniRepository.findByStatusAndFilterMatchedOrderByCreatedAtDesc(
-                        AlumniStatus.FINISHED, matched, pageable);
+                ? alumniRepository.findPublicOrdered(AlumniStatus.FINISHED, pageable)
+                : alumniRepository.findPublicOrderedByMatched(AlumniStatus.FINISHED, matched, pageable);
+        return buildPublicGroupedResponse(alumniPage, pageable.getPageNumber(), pageable.getPageSize());
+    }
+
+    @Transactional(readOnly = true)
+    public PublicProfilePageResponse searchPublicProfiles(
+            String q,
+            String name,
+            String company,
+            String position,
+            String education,
+            Integer year,
+            Boolean matched,
+            Integer limit,
+            Integer page) {
+        PageRequest pageable = validatePagination(limit, page);
+        AlumniSearchCriteria criteria = new AlumniSearchCriteria(
+                validateSearchTerm("q", q),
+                validateSearchTerm("name", name),
+                validateSearchTerm("company", company),
+                validateSearchTerm("position", position),
+                validateSearchTerm("education", education),
+                validateYear(year),
+                AlumniStatus.FINISHED,
+                matched,
+                false,
+                true);
+        Page<Alumni> alumniPage = alumniRepository.searchAlumni(criteria, pageable);
+        return buildPublicGroupedResponse(alumniPage, pageable.getPageNumber(), pageable.getPageSize());
+    }
+
+    private PublicProfilePageResponse buildPublicGroupedResponse(Page<Alumni> alumniPage, int page, int limit) {
         List<Alumni> alumniList = alumniPage.getContent();
         if (alumniList.isEmpty()) {
             return new PublicProfilePageResponse(
-                    List.of(), resolvedPage, resolvedLimit, alumniPage.getTotalElements(), alumniPage.hasNext());
+                    List.of(), page, limit, alumniPage.getTotalElements(), alumniPage.hasNext());
         }
 
         List<String> slugs = alumniList.stream().map(Alumni::getUrl).toList();
@@ -102,11 +129,13 @@ public class ProfileService {
             notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
         }
 
-        List<PublicAlumniProfileResponse> items = alumniList.stream().map(a -> {
+        // Preserves SQL order: year DESC NULLS LAST, created_at DESC, url ASC (LinkedHashMap supports null keys)
+        Map<Integer, List<PublicAlumniProfileResponse>> groupedByYear = new LinkedHashMap<>();
+        for (Alumni a : alumniList) {
             Position latestPos = resolveLatestPosition(positionsBySlug.getOrDefault(a.getUrl(), List.of()));
             String latestCompany = latestPos != null ? latestPos.getCompany().getName() : null;
             String latestTitle = latestPos != null ? latestPos.getPosition() : null;
-            return new PublicAlumniProfileResponse(
+            PublicAlumniProfileResponse item = new PublicAlumniProfileResponse(
                     a.getName(),
                     allowHttpsOnly(a.getProfilePic()),
                     latestCompany,
@@ -116,10 +145,15 @@ public class ProfileService {
                     a.getYear(),
                     a.getFullLinkedInUrl(),
                     notesBySlug.getOrDefault(a.getUrl(), List.of()));
-        }).toList();
+            groupedByYear.computeIfAbsent(a.getYear(), k -> new ArrayList<>()).add(item);
+        }
+
+        List<PublicAlumniYearGroup> groups = groupedByYear.entrySet().stream()
+                .map(entry -> new PublicAlumniYearGroup(entry.getKey(), entry.getValue()))
+                .toList();
 
         return new PublicProfilePageResponse(
-                items, resolvedPage, resolvedLimit, alumniPage.getTotalElements(), alumniPage.hasNext());
+                groups, page, limit, alumniPage.getTotalElements(), alumniPage.hasNext());
     }
 
     @Transactional
@@ -138,12 +172,65 @@ public class ProfileService {
     }
 
     @Transactional(readOnly = true)
-    public AdminProfileListResponse listAdminProfiles() {
-        List<Alumni> alumniList = alumniRepository.findAll();
+    public AdminProfileListResponse listAdminProfiles(
+            Integer limit, Integer page, AlumniStatus status, Boolean matched) {
+        PageRequest pageable = validatePagination(limit, page);
+        Page<Alumni> alumniPage;
+        if (status != null && matched != null) {
+            alumniPage = alumniRepository.findAdminOrderedByStatusAndMatched(status, matched, pageable);
+        } else if (status != null) {
+            alumniPage = alumniRepository.findAdminOrderedByStatus(status, pageable);
+        } else if (matched != null) {
+            alumniPage = alumniRepository.findAdminOrderedByMatched(matched, pageable);
+        } else {
+            alumniPage = alumniRepository.findAdminOrdered(pageable);
+        }
+        return buildAdminPageResponse(alumniPage, pageable.getPageNumber(), pageable.getPageSize());
+    }
+
+    @Transactional(readOnly = true)
+    public AdminProfileListResponse searchAdminProfiles(
+            String q,
+            String name,
+            String company,
+            String position,
+            String education,
+            Integer year,
+            AlumniStatus status,
+            Boolean matched,
+            Integer limit,
+            Integer page) {
+        PageRequest pageable = validatePagination(limit, page);
+        AlumniSearchCriteria criteria = new AlumniSearchCriteria(
+                validateSearchTerm("q", q),
+                validateSearchTerm("name", name),
+                validateSearchTerm("company", company),
+                validateSearchTerm("position", position),
+                validateSearchTerm("education", education),
+                validateYear(year),
+                status,
+                matched,
+                true,
+                false);
+        Page<Alumni> alumniPage = alumniRepository.searchAlumni(criteria, pageable);
+        return buildAdminPageResponse(alumniPage, pageable.getPageNumber(), pageable.getPageSize());
+    }
+
+    private AdminProfileListResponse buildAdminPageResponse(Page<Alumni> alumniPage, int page, int limit) {
+        AdminStatusCountsProjection countsProjection = alumniRepository.countAdminStatuses();
+        AdminProfileCounts counts = new AdminProfileCounts(
+                countsProjection.all(),
+                countsProjection.scheduled(),
+                countsProjection.pending(),
+                countsProjection.processing(),
+                countsProjection.finished(),
+                countsProjection.failed(),
+                countsProjection.needsReview());
+
+        List<Alumni> alumniList = alumniPage.getContent();
         if (alumniList.isEmpty()) {
             return new AdminProfileListResponse(
-                    List.of(),
-                    new AdminProfileCounts(0, 0, 0, 0, 0, 0, 0));
+                    List.of(), counts, page, limit, alumniPage.getTotalElements(), alumniPage.hasNext());
         }
 
         List<String> slugs = alumniList.stream().map(Alumni::getUrl).toList();
@@ -169,25 +256,8 @@ public class ProfileService {
                     .add(new NoteItem(note.getId(), note.getNote(), note.getCreatedAt()));
         }
 
-        long scheduled = 0;
-        long pending = 0;
-        long processing = 0;
-        long finished = 0;
-        long failed = 0;
-        long needsReview = 0;
-
         List<DetailedProfileResponse> items = new ArrayList<>(alumniList.size());
         for (Alumni a : alumniList) {
-            switch (a.getStatus()) {
-                case SCHEDULED -> scheduled++;
-                case PENDING -> pending++;
-                case PROCESSING -> processing++;
-                case FINISHED -> finished++;
-                case FAILED -> failed++;
-            }
-            if (Boolean.FALSE.equals(a.getFilterMatched())) {
-                needsReview++;
-            }
             items.add(new DetailedProfileResponse(
                     a.getUrl(),
                     a.getFullLinkedInUrl(),
@@ -207,9 +277,8 @@ public class ProfileService {
                     a.getUpdatedAt()));
         }
 
-        AdminProfileCounts counts = new AdminProfileCounts(
-                alumniList.size(), scheduled, pending, processing, finished, failed, needsReview);
-        return new AdminProfileListResponse(items, counts);
+        return new AdminProfileListResponse(
+                items, counts, page, limit, alumniPage.getTotalElements(), alumniPage.hasNext());
     }
 
     @Transactional
@@ -421,6 +490,51 @@ public class ProfileService {
                 page++;
             } while (slice.hasNext());
         }
+    }
+
+    private PageRequest validatePagination(Integer limit, Integer page) {
+        int resolvedLimit = limit == null ? defaultPageLimit : limit;
+        int resolvedPage = page == null ? 0 : page;
+        if (resolvedLimit < 1 || resolvedLimit > maxPageLimit) {
+            throw new BadRequestException(
+                    "INVALID_PAGINATION",
+                    "limit must be between 1 and " + maxPageLimit);
+        }
+        if (resolvedPage < 0) {
+            throw new BadRequestException("INVALID_PAGINATION", "page must be >= 0");
+        }
+        if ((long) resolvedPage * resolvedLimit > Integer.MAX_VALUE) {
+            throw new BadRequestException("INVALID_PAGINATION", "page offset is too large");
+        }
+        return PageRequest.of(resolvedPage, resolvedLimit);
+    }
+
+    private static String validateSearchTerm(String paramName, String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > MAX_SEARCH_TERM_LENGTH) {
+            throw new BadRequestException(
+                    "INVALID_SEARCH",
+                    paramName + " must be at most " + MAX_SEARCH_TERM_LENGTH + " characters");
+        }
+        return trimmed;
+    }
+
+    private static Integer validateYear(Integer year) {
+        if (year == null) {
+            return null;
+        }
+        if (year < MIN_YEAR || year > MAX_YEAR) {
+            throw new BadRequestException(
+                    "INVALID_SEARCH",
+                    "year must be between " + MIN_YEAR + " and " + MAX_YEAR);
+        }
+        return year;
     }
 
     private static String formatFilter(Boolean filterMatched) {

@@ -179,26 +179,9 @@ describe('Frontend pages', () => {
     })
   })
 
-  it('sorts ProfilesPage rows in ascending order of scheduled/updated time via single admin fetch', async () => {
-    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
+  it('requests first admin page and renders rows in backend order', async () => {
+    const listSpy = vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
       items: [
-        {
-          slug: 'later-user',
-          linkedInUrl: 'https://www.linkedin.com/in/later-user',
-          name: null,
-          profilePic: null,
-          education: null,
-          year: null,
-          filterMatched: null,
-          filterManualOverride: false,
-          status: 'SCHEDULED',
-          scheduled: '2026-12-18T18:36:00Z',
-          error: null,
-          positions: [],
-          notes: [],
-          createdAt: '2026-12-18T06:00:00Z',
-          updatedAt: '2026-12-18T06:00:00Z',
-        },
         {
           slug: 'earlier-user',
           linkedInUrl: 'https://www.linkedin.com/in/earlier-user',
@@ -216,6 +199,23 @@ describe('Frontend pages', () => {
           createdAt: '2026-12-18T06:00:00Z',
           updatedAt: '2026-12-18T06:00:00Z',
         },
+        {
+          slug: 'later-user',
+          linkedInUrl: 'https://www.linkedin.com/in/later-user',
+          name: null,
+          profilePic: null,
+          education: null,
+          year: null,
+          filterMatched: null,
+          filterManualOverride: false,
+          status: 'SCHEDULED',
+          scheduled: '2026-12-18T18:36:00Z',
+          error: null,
+          positions: [],
+          notes: [],
+          createdAt: '2026-12-18T06:00:00Z',
+          updatedAt: '2026-12-18T06:00:00Z',
+        },
       ],
       counts: {
         all: 2,
@@ -226,11 +226,16 @@ describe('Frontend pages', () => {
         failed: 0,
         needsReview: 0,
       },
+      page: 0,
+      limit: 25,
+      total: 2,
+      hasNext: false,
     })
 
     render(wrap(<ProfilesPage />))
 
     await screen.findByText('@earlier-user')
+    expect(listSpy).toHaveBeenCalledWith({ status: undefined, matched: undefined, limit: 25, page: 0 })
     const links = screen.getAllByRole('link')
     expect(links.map((el) => el.textContent)).toEqual(['@earlier-user', '@later-user'])
   })
@@ -253,18 +258,39 @@ describe('Frontend pages', () => {
       createdAt: '2026-12-18T06:00:00Z',
       updatedAt: '2026-12-18T06:00:00Z',
     }
-    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
-      items: [unmatched],
-      counts: {
-        all: 1,
-        scheduled: 0,
-        pending: 0,
-        processing: 0,
-        finished: 1,
-        failed: 0,
-        needsReview: 1,
-      },
-    })
+    vi.spyOn(profilesApi, 'listAdmin')
+      .mockResolvedValueOnce({
+        items: [unmatched],
+        counts: {
+          all: 1,
+          scheduled: 0,
+          pending: 0,
+          processing: 0,
+          finished: 1,
+          failed: 0,
+          needsReview: 1,
+        },
+        page: 0,
+        limit: 25,
+        total: 1,
+        hasNext: false,
+      })
+      .mockResolvedValue({
+        items: [{ ...unmatched, filterMatched: true, filterManualOverride: true }],
+        counts: {
+          all: 1,
+          scheduled: 0,
+          pending: 0,
+          processing: 0,
+          finished: 1,
+          failed: 0,
+          needsReview: 0,
+        },
+        page: 0,
+        limit: 25,
+        total: 1,
+        hasNext: false,
+      })
     const updateSpy = vi.spyOn(profilesApi, 'updateFilter').mockResolvedValue({
       ...unmatched,
       filterMatched: true,
@@ -304,18 +330,39 @@ describe('Frontend pages', () => {
       createdAt: '2026-12-18T06:00:00Z',
       updatedAt: '2026-12-18T06:00:00Z',
     }
-    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
-      items: [profile],
-      counts: {
-        all: 1,
-        scheduled: 0,
-        pending: 0,
-        processing: 0,
-        finished: 1,
-        failed: 0,
-        needsReview: 0,
-      },
-    })
+    vi.spyOn(profilesApi, 'listAdmin')
+      .mockResolvedValueOnce({
+        items: [profile],
+        counts: {
+          all: 1,
+          scheduled: 0,
+          pending: 0,
+          processing: 0,
+          finished: 1,
+          failed: 0,
+          needsReview: 0,
+        },
+        page: 0,
+        limit: 25,
+        total: 1,
+        hasNext: false,
+      })
+      .mockResolvedValue({
+        items: [],
+        counts: {
+          all: 0,
+          scheduled: 0,
+          pending: 0,
+          processing: 0,
+          finished: 0,
+          failed: 0,
+          needsReview: 0,
+        },
+        page: 0,
+        limit: 25,
+        total: 0,
+        hasNext: false,
+      })
     const deleteSpy = vi.spyOn(profilesApi, 'delete').mockResolvedValue(undefined)
 
     render(wrap(<ProfilesPage />))
@@ -332,9 +379,8 @@ describe('Frontend pages', () => {
     })
   })
 
-  it('paginates ProfilesPage rows and switches pages', async () => {
-    const items = Array.from({ length: 12 }, (_, idx) => {
-      const num = idx + 1
+  it('paginates ProfilesPage via backend limit and page params', async () => {
+    const makeItem = (num: number) => {
       const slug = `alumni-${String(num).padStart(2, '0')}`
       const minute = String(num).padStart(2, '0')
       return {
@@ -354,33 +400,121 @@ describe('Frontend pages', () => {
         createdAt: `2026-12-18T06:${minute}:00Z`,
         updatedAt: `2026-12-18T06:${minute}:00Z`,
       }
-    })
-    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
-      items,
-      counts: {
-        all: 12,
-        scheduled: 0,
-        pending: 0,
-        processing: 0,
-        finished: 12,
-        failed: 0,
-        needsReview: 0,
-      },
+    }
+    const allItems = Array.from({ length: 12 }, (_, idx) => makeItem(idx + 1))
+    const baseCounts = {
+      all: 12,
+      scheduled: 0,
+      pending: 0,
+      processing: 0,
+      finished: 12,
+      failed: 0,
+      needsReview: 0,
+    }
+    const listSpy = vi.spyOn(profilesApi, 'listAdmin').mockImplementation(async (params = {}) => {
+      const limit = params.limit ?? 25
+      const page = params.page ?? 0
+      const start = page * limit
+      const slice = allItems.slice(start, start + limit)
+      return {
+        items: slice,
+        counts: baseCounts,
+        page,
+        limit,
+        total: allItems.length,
+        hasNext: start + limit < allItems.length,
+      }
     })
 
     render(wrap(<ProfilesPage />))
 
     await screen.findByText('@alumni-01')
     expect(screen.getByText('@alumni-12')).toBeInTheDocument()
+    expect(listSpy).toHaveBeenCalledWith({ status: undefined, matched: undefined, limit: 25, page: 0 })
 
     fireEvent.change(screen.getByLabelText('Rows per page'), { target: { value: '10' } })
-    expect(screen.getByText('@alumni-10')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenCalledWith({ status: undefined, matched: undefined, limit: 10, page: 0 })
+    })
+    await screen.findByText('@alumni-10')
     expect(screen.queryByText('@alumni-11')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    expect(screen.getByText('@alumni-11')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenCalledWith({ status: undefined, matched: undefined, limit: 10, page: 1 })
+    })
+    expect(await screen.findByText('@alumni-11')).toBeInTheDocument()
     expect(screen.getByText('@alumni-12')).toBeInTheDocument()
     expect(screen.queryByText('@alumni-01')).not.toBeInTheDocument()
+  })
+
+  it('calls searchAdmin API when typing in ProfilesPage search bar', async () => {
+    vi.spyOn(profilesApi, 'listAdmin').mockResolvedValue({
+      items: [],
+      counts: {
+        all: 2,
+        scheduled: 0,
+        pending: 0,
+        processing: 0,
+        finished: 2,
+        failed: 0,
+        needsReview: 0,
+      },
+      page: 0,
+      limit: 25,
+      total: 2,
+      hasNext: false,
+    })
+    const searchSpy = vi.spyOn(profilesApi, 'searchAdmin').mockResolvedValue({
+      items: [
+        {
+          slug: 'google-alum',
+          linkedInUrl: 'https://www.linkedin.com/in/google-alum',
+          name: 'Google Alum',
+          profilePic: null,
+          education: 'IIT',
+          year: 2023,
+          filterMatched: true,
+          filterManualOverride: false,
+          status: 'FINISHED',
+          scheduled: null,
+          error: null,
+          positions: [{ companyName: 'Google', companyLogo: null, position: 'SWE', latest: true }],
+          notes: [],
+          createdAt: '2026-12-18T06:00:00Z',
+          updatedAt: '2026-12-18T06:00:00Z',
+        },
+      ],
+      counts: {
+        all: 2,
+        scheduled: 0,
+        pending: 0,
+        processing: 0,
+        finished: 2,
+        failed: 0,
+        needsReview: 0,
+      },
+      page: 0,
+      limit: 25,
+      total: 1,
+      hasNext: false,
+    })
+
+    render(wrap(<ProfilesPage />))
+
+    const input = await screen.findByPlaceholderText(/Search name, company, position/i)
+    fireEvent.change(input, { target: { value: 'google 2023' } })
+
+    await waitFor(() => {
+      expect(searchSpy).toHaveBeenCalledWith({
+        q: 'google 2023',
+        status: undefined,
+        matched: undefined,
+        limit: 25,
+        page: 0,
+      })
+    })
+    expect(await screen.findByText('@google-alum')).toBeInTheDocument()
   })
 
   it('hides the Queued tab and shows icon-only retry for finished profiles', async () => {
@@ -414,6 +548,10 @@ describe('Frontend pages', () => {
         failed: 0,
         needsReview: 0,
       },
+      page: 0,
+      limit: 25,
+      total: 1,
+      hasNext: false,
     })
     const retrySpy = vi.spyOn(profilesApi, 'retrySingle').mockResolvedValue({ retriedCount: 1 })
 
@@ -459,6 +597,10 @@ describe('Frontend pages', () => {
         failed: 0,
         needsReview: 0,
       },
+      page: 0,
+      limit: 25,
+      total: 1,
+      hasNext: false,
     })
     const addSpy = vi.spyOn(profilesApi, 'addNote').mockResolvedValue({
       id: 'n-1',
