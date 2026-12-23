@@ -45,6 +45,14 @@ public class AlumniRepositoryImpl implements AlumniRepositoryCustom {
             predicates.add("a.year = :year");
             params.put("year", criteria.year());
         }
+        if (criteria.yearFrom() != null) {
+            predicates.add("a.year >= :yearFrom");
+            params.put("yearFrom", criteria.yearFrom());
+        }
+        if (criteria.yearTo() != null) {
+            predicates.add("a.year <= :yearTo");
+            params.put("yearTo", criteria.yearTo());
+        }
         if (hasText(criteria.name())) {
             predicates.add("a.name ILIKE :name ESCAPE '\\'");
             params.put("name", containsPattern(criteria.name()));
@@ -96,8 +104,8 @@ public class AlumniRepositoryImpl implements AlumniRepositoryCustom {
         }
 
         String whereClause = predicates.isEmpty() ? "" : " WHERE " + String.join(" AND ", predicates);
-        String orderBy = criteria.orderByYearDesc()
-                ? " ORDER BY a.year DESC NULLS LAST, a.created_at DESC, a.url ASC"
+        String orderBy = criteria.orderByYearAsc()
+                ? " ORDER BY a.year ASC NULLS LAST, a.created_at DESC, a.url ASC"
                 : " ORDER BY a.created_at DESC, a.url ASC";
 
         String selectSql = "SELECT a.* FROM alumni a" + whereClause + orderBy;
@@ -141,6 +149,52 @@ public class AlumniRepositoryImpl implements AlumniRepositoryCustom {
                 toLong(row[4]),
                 toLong(row[5]),
                 toLong(row[6]));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public PublicProfileStatsProjection getPublicProfileStats(Boolean filterMatched) {
+        String filterClause = filterMatched == null
+                ? "a.status = 'FINISHED'"
+                : "a.status = 'FINISHED' AND a.filter_matched = :filterMatched";
+
+        String summarySql = "SELECT COUNT(*), MIN(a.year), MAX(a.year) FROM alumni a WHERE " + filterClause;
+        Query summaryQuery = entityManager.createNativeQuery(summarySql);
+        if (filterMatched != null) {
+            summaryQuery.setParameter("filterMatched", filterMatched);
+        }
+        Object[] summaryRow = (Object[]) summaryQuery.getSingleResult();
+        long total = toLong(summaryRow[0]);
+        Integer minYear = summaryRow[1] == null ? null : ((Number) summaryRow[1]).intValue();
+        Integer maxYear = summaryRow[2] == null ? null : ((Number) summaryRow[2]).intValue();
+
+        if (total == 0) {
+            return new PublicProfileStatsProjection(0L, 0L, null, null, List.of());
+        }
+
+        String companySql = "SELECT COUNT(DISTINCT LOWER(TRIM(c.name))) "
+                + "FROM alumni a "
+                + "JOIN position p ON p.url = a.url AND p.is_latest = TRUE "
+                + "JOIN company c ON c.id = p.company_id "
+                + "WHERE " + filterClause + " AND TRIM(c.name) <> ''";
+        Query companyQuery = entityManager.createNativeQuery(companySql);
+        if (filterMatched != null) {
+            companyQuery.setParameter("filterMatched", filterMatched);
+        }
+        long companyCount = toLong(companyQuery.getSingleResult());
+
+        String decadesSql = "SELECT DISTINCT (a.year / 10) * 10 AS decade "
+                + "FROM alumni a "
+                + "WHERE " + filterClause + " AND a.year IS NOT NULL "
+                + "ORDER BY decade ASC";
+        Query decadesQuery = entityManager.createNativeQuery(decadesSql);
+        if (filterMatched != null) {
+            decadesQuery.setParameter("filterMatched", filterMatched);
+        }
+        List<Number> decadeRows = decadesQuery.getResultList();
+        List<Integer> decades = decadeRows.stream().map(Number::intValue).toList();
+
+        return new PublicProfileStatsProjection(total, companyCount, minYear, maxYear, decades);
     }
 
     static String escapeLike(String raw) {

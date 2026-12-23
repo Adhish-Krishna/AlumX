@@ -24,6 +24,7 @@ import com.alumx.linkedindataextractor.api.dto.ProfileDtos.CreateNoteRequest;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.DetailedProfileResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.NoteItem;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicProfilePageResponse;
+import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicProfileStatsResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.RetryResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.UpdateFilterRequest;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.UpdateNoteRequest;
@@ -44,8 +45,16 @@ public class ProfileController {
     public ResponseEntity<PublicProfilePageResponse> listPublicProfiles(
             @RequestParam(value = "limit", required = false) Integer limit,
             @RequestParam(value = "page", required = false) Integer page,
+            @RequestParam(value = "matched", required = false) Boolean matched,
+            @RequestParam(value = "yearFrom", required = false) Integer yearFrom,
+            @RequestParam(value = "yearTo", required = false) Integer yearTo) {
+        return ResponseEntity.ok(profileService.listPublicProfiles(limit, page, matched, yearFrom, yearTo));
+    }
+
+    @GetMapping("/stats")
+    public ResponseEntity<PublicProfileStatsResponse> getPublicProfileStats(
             @RequestParam(value = "matched", required = false) Boolean matched) {
-        return ResponseEntity.ok(profileService.listPublicProfiles(limit, page, matched));
+        return ResponseEntity.ok(profileService.getPublicProfileStats(matched));
     }
 
     @GetMapping("/search")
@@ -56,11 +65,13 @@ public class ProfileController {
             @RequestParam(value = "position", required = false) String position,
             @RequestParam(value = "education", required = false) String education,
             @RequestParam(value = "year", required = false) Integer year,
+            @RequestParam(value = "yearFrom", required = false) Integer yearFrom,
+            @RequestParam(value = "yearTo", required = false) Integer yearTo,
             @RequestParam(value = "matched", required = false) Boolean matched,
             @RequestParam(value = "limit", required = false) Integer limit,
             @RequestParam(value = "page", required = false) Integer page) {
         return ResponseEntity.ok(profileService.searchPublicProfiles(
-                q, name, company, position, education, year, matched, limit, page));
+                q, name, company, position, education, year, yearFrom, yearTo, matched, limit, page));
     }
 
     @GetMapping("/admin")

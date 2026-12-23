@@ -28,6 +28,7 @@ import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PositionItem;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicAlumniProfileResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicAlumniYearGroup;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicProfilePageResponse;
+import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicProfileStatsResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.RetryResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.UpdateFilterRequest;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.UpdateNoteRequest;
@@ -45,6 +46,7 @@ import com.alumx.linkedindataextractor.core.repository.AlumniRepository;
 import com.alumx.linkedindataextractor.core.repository.AlumniSearchCriteria;
 import com.alumx.linkedindataextractor.core.repository.NoteRepository;
 import com.alumx.linkedindataextractor.core.repository.PositionRepository;
+import com.alumx.linkedindataextractor.core.repository.PublicProfileStatsProjection;
 
 @Service
 public class ProfileService {
@@ -76,12 +78,36 @@ public class ProfileService {
     }
 
     @Transactional(readOnly = true)
-    public PublicProfilePageResponse listPublicProfiles(Integer limit, Integer page, Boolean matched) {
+    public PublicProfilePageResponse listPublicProfiles(
+            Integer limit, Integer page, Boolean matched, Integer yearFrom, Integer yearTo) {
         PageRequest pageable = validatePagination(limit, page);
-        Page<Alumni> alumniPage = matched == null
-                ? alumniRepository.findPublicOrdered(AlumniStatus.FINISHED, pageable)
-                : alumniRepository.findPublicOrderedByMatched(AlumniStatus.FINISHED, matched, pageable);
+        Integer validYearFrom = validateYear(yearFrom);
+        Integer validYearTo = validateYear(yearTo);
+        validateYearRange(validYearFrom, validYearTo);
+
+        Page<Alumni> alumniPage;
+        if (validYearFrom != null || validYearTo != null) {
+            AlumniSearchCriteria criteria = new AlumniSearchCriteria(
+                    null, null, null, null, null, null, validYearFrom, validYearTo,
+                    AlumniStatus.FINISHED, matched, false, true);
+            alumniPage = alumniRepository.searchAlumni(criteria, pageable);
+        } else {
+            alumniPage = matched == null
+                    ? alumniRepository.findPublicOrdered(AlumniStatus.FINISHED, pageable)
+                    : alumniRepository.findPublicOrderedByMatched(AlumniStatus.FINISHED, matched, pageable);
+        }
         return buildPublicGroupedResponse(alumniPage, pageable.getPageNumber(), pageable.getPageSize());
+    }
+
+    @Transactional(readOnly = true)
+    public PublicProfileStatsResponse getPublicProfileStats(Boolean matched) {
+        PublicProfileStatsProjection stats = alumniRepository.getPublicProfileStats(matched);
+        return new PublicProfileStatsResponse(
+                stats.total(),
+                stats.companyCount(),
+                stats.minYear(),
+                stats.maxYear(),
+                stats.decades());
     }
 
     @Transactional(readOnly = true)
@@ -92,10 +118,15 @@ public class ProfileService {
             String position,
             String education,
             Integer year,
+            Integer yearFrom,
+            Integer yearTo,
             Boolean matched,
             Integer limit,
             Integer page) {
         PageRequest pageable = validatePagination(limit, page);
+        Integer validYearFrom = validateYear(yearFrom);
+        Integer validYearTo = validateYear(yearTo);
+        validateYearRange(validYearFrom, validYearTo);
         AlumniSearchCriteria criteria = new AlumniSearchCriteria(
                 validateSearchTerm("q", q),
                 validateSearchTerm("name", name),
@@ -103,6 +134,8 @@ public class ProfileService {
                 validateSearchTerm("position", position),
                 validateSearchTerm("education", education),
                 validateYear(year),
+                validYearFrom,
+                validYearTo,
                 AlumniStatus.FINISHED,
                 matched,
                 false,
@@ -129,7 +162,7 @@ public class ProfileService {
             notesBySlug.computeIfAbsent(note.getAlumni().getUrl(), k -> new ArrayList<>()).add(note.getNote());
         }
 
-        // Preserves SQL order: year DESC NULLS LAST, created_at DESC, url ASC (LinkedHashMap supports null keys)
+        // Preserves SQL order: year ASC NULLS LAST, created_at DESC, url ASC (LinkedHashMap supports null keys)
         Map<Integer, List<PublicAlumniProfileResponse>> groupedByYear = new LinkedHashMap<>();
         for (Alumni a : alumniList) {
             Position latestPos = resolveLatestPosition(positionsBySlug.getOrDefault(a.getUrl(), List.of()));
@@ -208,6 +241,8 @@ public class ProfileService {
                 validateSearchTerm("position", position),
                 validateSearchTerm("education", education),
                 validateYear(year),
+                null,
+                null,
                 status,
                 matched,
                 true,
@@ -535,6 +570,14 @@ public class ProfileService {
                     "year must be between " + MIN_YEAR + " and " + MAX_YEAR);
         }
         return year;
+    }
+
+    private static void validateYearRange(Integer yearFrom, Integer yearTo) {
+        if (yearFrom != null && yearTo != null && yearFrom > yearTo) {
+            throw new BadRequestException(
+                    "INVALID_SEARCH",
+                    "yearFrom must be <= yearTo");
+        }
     }
 
     private static String formatFilter(Boolean filterMatched) {

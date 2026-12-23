@@ -9,8 +9,10 @@ public record AlumniSearchCriteria(
         String position,
         String education,
         Integer year,
+        Integer yearFrom,
+        Integer yearTo,
         AlumniStatus status,
         Boolean filterMatched,
         boolean includeSlugInQuery,
-        boolean orderByYearDesc) {
+        boolean orderByYearAsc) {
 }

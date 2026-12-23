@@ -9,4 +9,6 @@ public interface AlumniRepositoryCustom {
     Page<Alumni> searchAlumni(AlumniSearchCriteria criteria, Pageable pageable);
 
     AdminStatusCountsProjection countAdminStatuses();
+
+    PublicProfileStatsProjection getPublicProfileStats(Boolean filterMatched);
 }

@@ -23,11 +23,11 @@ public interface AlumniRepository extends JpaRepository<Alumni, String>, AlumniR
             AlumniStatus status, Boolean filterMatched, Pageable pageable);
 
     @Query("SELECT a FROM Alumni a WHERE a.status = :status "
-            + "ORDER BY a.year DESC NULLS LAST, a.createdAt DESC, a.url ASC")
+            + "ORDER BY a.year ASC NULLS LAST, a.createdAt DESC, a.url ASC")
     Page<Alumni> findPublicOrdered(@Param("status") AlumniStatus status, Pageable pageable);
 
     @Query("SELECT a FROM Alumni a WHERE a.status = :status AND a.filterMatched = :matched "
-            + "ORDER BY a.year DESC NULLS LAST, a.createdAt DESC, a.url ASC")
+            + "ORDER BY a.year ASC NULLS LAST, a.createdAt DESC, a.url ASC")
     Page<Alumni> findPublicOrderedByMatched(
             @Param("status") AlumniStatus status,
             @Param("matched") Boolean matched,

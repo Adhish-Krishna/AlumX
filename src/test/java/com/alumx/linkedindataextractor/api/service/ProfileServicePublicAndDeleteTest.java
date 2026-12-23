@@ -20,6 +20,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.AdminProfileListResponse;
 import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicProfilePageResponse;
+import com.alumx.linkedindataextractor.api.dto.ProfileDtos.PublicProfileStatsResponse;
 import com.alumx.linkedindataextractor.core.domain.Alumni;
 import com.alumx.linkedindataextractor.core.domain.AlumniStatus;
 import com.alumx.linkedindataextractor.core.exception.BadRequestException;
@@ -29,6 +30,7 @@ import com.alumx.linkedindataextractor.core.repository.AlumniRepository;
 import com.alumx.linkedindataextractor.core.repository.AlumniSearchCriteria;
 import com.alumx.linkedindataextractor.core.repository.NoteRepository;
 import com.alumx.linkedindataextractor.core.repository.PositionRepository;
+import com.alumx.linkedindataextractor.core.repository.PublicProfileStatsProjection;
 
 @ExtendWith(MockitoExtension.class)
 class ProfileServicePublicAndDeleteTest {
@@ -69,25 +71,25 @@ class ProfileServicePublicAndDeleteTest {
 
         PageRequest pageable = PageRequest.of(0, 4);
         when(alumniRepository.findPublicOrderedByMatched(AlumniStatus.FINISHED, true, pageable))
-                .thenReturn(new PageImpl<>(List.of(a2025One, a2025Two, a2024, aNullYear), pageable, 12));
+                .thenReturn(new PageImpl<>(List.of(a2024, a2025One, a2025Two, aNullYear), pageable, 12));
         when(positionRepository.findByAlumniUrlInOrderByCreatedAtDesc(
-                List.of("alice-25", "bob-25", "charlie-24", "no-year")))
+                List.of("charlie-24", "alice-25", "bob-25", "no-year")))
                 .thenReturn(List.of());
         when(noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(
-                List.of("alice-25", "bob-25", "charlie-24", "no-year")))
+                List.of("charlie-24", "alice-25", "bob-25", "no-year")))
                 .thenReturn(List.of());
 
-        PublicProfilePageResponse res = service.listPublicProfiles(4, 0, true);
+        PublicProfilePageResponse res = service.listPublicProfiles(4, 0, true, null, null);
 
         assertThat(res.groups()).hasSize(3);
-        assertThat(res.groups().get(0).year()).isEqualTo(2025);
+        assertThat(res.groups().get(0).year()).isEqualTo(2024);
         assertThat(res.groups().get(0).profiles())
                 .extracting("name")
-                .containsExactly("Alice", "Bob");
-        assertThat(res.groups().get(1).year()).isEqualTo(2024);
+                .containsExactly("Charlie");
+        assertThat(res.groups().get(1).year()).isEqualTo(2025);
         assertThat(res.groups().get(1).profiles())
                 .extracting("name")
-                .containsExactly("Charlie");
+                .containsExactly("Alice", "Bob");
         assertThat(res.groups().get(2).year()).isNull();
         assertThat(res.groups().get(2).profiles())
                 .extracting("name")
@@ -113,7 +115,7 @@ class ProfileServicePublicAndDeleteTest {
         when(noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(List.of("jane-doe")))
                 .thenReturn(List.of());
 
-        PublicProfilePageResponse res = service.listPublicProfiles(null, null, null);
+        PublicProfilePageResponse res = service.listPublicProfiles(null, null, null, null, null);
 
         assertThat(res.groups()).hasSize(1);
         assertThat(res.groups().get(0).year()).isEqualTo(2023);
@@ -156,6 +158,45 @@ class ProfileServicePublicAndDeleteTest {
     }
 
     @Test
+    void getPublicProfileStatsReturnsProjectionValues() {
+        when(alumniRepository.getPublicProfileStats(true))
+                .thenReturn(new PublicProfileStatsProjection(120, 42, 1995, 2025, List.of(1990, 2000, 2010, 2020)));
+
+        PublicProfileStatsResponse res = service.getPublicProfileStats(true);
+
+        assertThat(res.total()).isEqualTo(120);
+        assertThat(res.companyCount()).isEqualTo(42);
+        assertThat(res.minYear()).isEqualTo(1995);
+        assertThat(res.maxYear()).isEqualTo(2025);
+        assertThat(res.decades()).containsExactly(1990, 2000, 2010, 2020);
+    }
+
+    @Test
+    void listPublicProfilesWithYearRangeDelegatesToSearchAlumni() {
+        Alumni alumni = new Alumni("dec-2015", AlumniStatus.FINISHED, null);
+        alumni.setName("Meera");
+        alumni.setYear(2015);
+        PageRequest pageable = PageRequest.of(0, 24);
+        when(alumniRepository.searchAlumni(any(AlumniSearchCriteria.class), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(alumni), pageable, 1));
+        when(positionRepository.findByAlumniUrlInOrderByCreatedAtDesc(List.of("dec-2015")))
+                .thenReturn(List.of());
+        when(noteRepository.findByAlumniUrlInOrderByCreatedAtAsc(List.of("dec-2015")))
+                .thenReturn(List.of());
+
+        PublicProfilePageResponse res = service.listPublicProfiles(24, 0, true, 2010, 2019);
+
+        ArgumentCaptor<AlumniSearchCriteria> captor = ArgumentCaptor.forClass(AlumniSearchCriteria.class);
+        verify(alumniRepository).searchAlumni(captor.capture(), eq(pageable));
+        assertThat(captor.getValue().yearFrom()).isEqualTo(2010);
+        assertThat(captor.getValue().yearTo()).isEqualTo(2019);
+        assertThat(captor.getValue().status()).isEqualTo(AlumniStatus.FINISHED);
+        assertThat(captor.getValue().filterMatched()).isTrue();
+        assertThat(res.groups()).hasSize(1);
+        assertThat(res.groups().get(0).year()).isEqualTo(2015);
+    }
+
+    @Test
     void searchPublicProfilesEnforcesFinishedAndExcludesSlug() {
         Alumni alumni = new Alumni("arjun-22", AlumniStatus.FINISHED, null);
         alumni.setName("Arjun Rao");
@@ -170,7 +211,7 @@ class ProfileServicePublicAndDeleteTest {
                 .thenReturn(List.of());
 
         PublicProfilePageResponse res = service.searchPublicProfiles(
-                "  google 2022  ", "Arjun", "Google", "Engineer", "NIT", 2022, true, 10, 0);
+                "  google 2022  ", "Arjun", "Google", "Engineer", "NIT", 2022, 2020, 2025, true, 10, 0);
 
         ArgumentCaptor<AlumniSearchCriteria> captor = ArgumentCaptor.forClass(AlumniSearchCriteria.class);
         verify(alumniRepository).searchAlumni(captor.capture(), eq(pageable));
@@ -181,10 +222,12 @@ class ProfileServicePublicAndDeleteTest {
         assertThat(criteria.position()).isEqualTo("Engineer");
         assertThat(criteria.education()).isEqualTo("NIT");
         assertThat(criteria.year()).isEqualTo(2022);
+        assertThat(criteria.yearFrom()).isEqualTo(2020);
+        assertThat(criteria.yearTo()).isEqualTo(2025);
         assertThat(criteria.status()).isEqualTo(AlumniStatus.FINISHED);
         assertThat(criteria.filterMatched()).isTrue();
         assertThat(criteria.includeSlugInQuery()).isFalse();
-        assertThat(criteria.orderByYearDesc()).isTrue();
+        assertThat(criteria.orderByYearAsc()).isTrue();
 
         assertThat(res.groups()).hasSize(1);
         assertThat(res.groups().get(0).year()).isEqualTo(2022);
@@ -212,7 +255,7 @@ class ProfileServicePublicAndDeleteTest {
         verify(alumniRepository).searchAlumni(captor.capture(), eq(pageable));
         AlumniSearchCriteria criteria = captor.getValue();
         assertThat(criteria.includeSlugInQuery()).isTrue();
-        assertThat(criteria.orderByYearDesc()).isFalse();
+        assertThat(criteria.orderByYearAsc()).isFalse();
         assertThat(criteria.education()).isNull();
         assertThat(criteria.status()).isEqualTo(AlumniStatus.SCHEDULED);
         assertThat(res.items()).hasSize(1);
@@ -222,7 +265,10 @@ class ProfileServicePublicAndDeleteTest {
     @Test
     void searchRejectsInvalidYearAndOverlongQueryAndOverflowPagination() {
         assertThatThrownBy(() -> service.searchPublicProfiles(
-                null, null, null, null, null, 1800, null, 10, 0))
+                null, null, null, null, null, 1800, null, null, null, 10, 0))
+                .isInstanceOf(BadRequestException.class);
+
+        assertThatThrownBy(() -> service.listPublicProfiles(10, 0, true, 2025, 2020))
                 .isInstanceOf(BadRequestException.class);
 
         String overlong = "a".repeat(101);

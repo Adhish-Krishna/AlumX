@@ -41,6 +41,14 @@ public final class ProfileDtos {
             boolean hasNext) {
     }
 
+    public record PublicProfileStatsResponse(
+            long total,
+            long companyCount,
+            Integer minYear,
+            Integer maxYear,
+            List<Integer> decades) {
+    }
+
     public record PositionItem(
             String companyName,
             String companyLogo,
