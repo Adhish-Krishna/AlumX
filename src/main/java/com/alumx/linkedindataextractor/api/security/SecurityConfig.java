@@ -63,7 +63,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/auth/csrf").permitAll()
                         .requestMatchers("/actuator/**").denyAll()
                         .requestMatchers(HttpMethod.POST, "/auth/setup", "/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/worker/register", "/worker/lease", "/worker/submit").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/worker/register", "/worker/lease", "/worker/submit", "/worker/disconnect").permitAll()
                         .requestMatchers(HttpMethod.GET, "/profile", "/profile/search", "/profile/stats").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
